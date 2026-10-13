@@ -3117,6 +3117,14 @@ extension RegexTests {
     
     // No match for a literal ending sub-character
     XCTAssertNil(cafe.firstRange(of: Regex<Substring>(verbatim: "afe")))
+
+    // Same, ending in a character with a non-ASCII canonical equivalent
+    for ch in [";", "K", "`"] {
+      let str = "ab\(ch)\u{301}"
+      let sub = str[..<str.unicodeScalars.index(before: str.endIndex)]
+      XCTAssertEqual(sub.firstMatch(of: try Regex("ab\(ch)"))?.0, "ab\(ch)")
+      XCTAssertNil(str.firstRange(of: Regex<Substring>(verbatim: "ab\(ch)")))
+    }
   }
   
   func testAutoPossessificationSkippedNodes() throws {
