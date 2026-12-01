@@ -98,6 +98,13 @@ extension Instruction.Payload {
   private static var secondSplitMask: UInt64 { 0xFFFF_FF00_0000 }
   private static var secondSplitShift: UInt64 { 24 }
 
+  /// The upper bound for values that can be stored in either side of a split payload.
+  static var splitValueUpperBound: Int {
+    assert(firstSplitMask == secondSplitMask >> secondSplitShift,
+           "Split payload values must be the same width")
+    return Int(firstSplitMask) + 1
+  }
+
   private var split: (first: UInt64, second: UInt64) {
     assert(rawValue == ((Self.firstSplitMask|Self.secondSplitMask) & rawValue))
 

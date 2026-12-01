@@ -630,12 +630,10 @@ extension Compiler.ByteCodeGen {
     let ccc = coalescingCustomCharacterClass(ccc)
     if let asciiBitset = ccc.asAsciiBitset(options),
         optimizationsEnabled {
-      if options.semanticLevel == .unicodeScalar {
-        builder.buildScalarMatchAsciiBitset(asciiBitset)
-      } else {
-        builder.buildMatchAsciiBitset(asciiBitset)
-      }
-      return
+      let success = options.semanticLevel == .unicodeScalar
+        ? builder.buildScalarMatchAsciiBitset(asciiBitset)
+        : builder.buildMatchAsciiBitset(asciiBitset)
+      if success { return }
     }
 
     let updatedCCC: DSLTree.CustomCharacterClass
