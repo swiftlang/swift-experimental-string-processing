@@ -213,7 +213,6 @@ extension MEProgram.Builder {
 
   /// Adds an instruction matching an ASCII bitset, returning `false` without
   /// emitting anything if the bitset can't be stored in a new register.
-  @discardableResult
   mutating func buildMatchAsciiBitset(
     _ b: DSLTree.CustomCharacterClass.AsciiBitset
   ) -> Bool {
@@ -230,7 +229,6 @@ extension MEProgram.Builder {
   /// Adds an instruction matching an ASCII bitset by scalar, returning
   /// `false` without emitting anything if the bitset can't be stored in a new
   /// register.
-  @discardableResult
   mutating func buildScalarMatchAsciiBitset(
     _ b: DSLTree.CustomCharacterClass.AsciiBitset
   ) -> Bool {
@@ -281,7 +279,7 @@ extension MEProgram.Builder {
     _ maxExtraTrips: Int?,
     isScalarSemantics: Bool
   ) -> Bool {
-    guard let bitsetRegister = makeAsciiBitset(bitset, indexLimit: Int(QuantifyPayload.quantifyPayloadMask)) else {
+    guard let bitsetRegister = makeAsciiBitset(bitset, indexLimit: Int(QuantifyPayload.quantifyPayloadMask) &+ 1) else {
       return false
     }
     instructions.append(.init(

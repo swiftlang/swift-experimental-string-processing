@@ -411,12 +411,12 @@ extension RegexTests {
       contains: [.matchBitset, .quantify],
       doesNotContain: [.match, .consumeBy])
     expectProgram(
-      for: String(repeating: "[ab]", count: 65534) + "[cd]+",
+      for: String(repeating: "[ab]", count: 65535) + "[cd]+",
       contains: [.matchBitset, .quantify],
       doesNotContain: [.match, .consumeBy])
     // ...But not if its register index is larger than a quantify payload
     expectProgram(
-      for: String(repeating: "[ab]", count: 65535) + "[cd]+",
+      for: String(repeating: "[ab]", count: 65536) + "[cd]+",
       contains: [.matchBitset],
       doesNotContain: [.match, .consumeBy, .quantify])
 
