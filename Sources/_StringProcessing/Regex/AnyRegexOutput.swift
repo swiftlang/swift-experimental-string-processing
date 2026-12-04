@@ -175,7 +175,7 @@ extension Regex where Output == AnyRegexOutput {
   ///
   /// The output type of the new `Regex` is the dynamic ``AnyRegexOutput``.
   /// If you know the capture structure of `pattern` ahead of time, use the
-  /// ``init(_:as:)`` initializer instead.
+  /// ``init(_:as:)-(String,_)`` initializer instead.
   ///
   /// - Parameter pattern: A string with regular expression syntax.
   public init(_ pattern: String) throws {
@@ -207,7 +207,7 @@ extension Regex {
   /// This initializer throws an error if `pattern` uses invalid regular
   /// expression syntax, or if `outputType` does not match the capture
   /// structure declared by `pattern`. If you don't know the capture structure
-  /// in advance, use the ``init(_:)`` initializer instead.
+  /// in advance, use the ``init(_:)-(Regex<OtherOutput>)`` initializer instead.
   ///
   /// - Parameters:
   ///   - pattern: A string with regular expression syntax.
