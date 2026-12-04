@@ -382,7 +382,7 @@ extension String {
       }
     case .word:
       if isScalarSemantics {
-        matched = scalar.properties.isAlphabetic && asciiCheck
+        matched = scalar.isWordScalar && asciiCheck
       } else {
         matched = char.isWordCharacter && asciiCheck
       }

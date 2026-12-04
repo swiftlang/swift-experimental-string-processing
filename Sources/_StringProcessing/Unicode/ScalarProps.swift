@@ -65,4 +65,8 @@ extension UnicodeScalar {
       default: return false
     }
   }
+  
+  var isWordScalar: Bool {
+    properties.isAlphabetic || properties.numericType != nil || self == "_"
+  }
 }

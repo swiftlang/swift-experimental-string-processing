@@ -29,7 +29,7 @@ extension Processor {
       case .unicodeScalar:
         // TODO: needs benchmark coverage
         let c = input.unicodeScalars[i]
-        return (c.properties.isAlphabetic || c == "_") && (c.isASCII || !usesAsciiWord)
+        return c.isWordScalar && (c.isASCII || !usesAsciiWord)
       }
     }
     

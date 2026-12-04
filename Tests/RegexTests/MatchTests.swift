@@ -974,6 +974,34 @@ extension RegexTests {
     firstMatchTest(
       #"(?S)\v"#, input: "\r\n", match: "\r", semanticLevel: .unicodeScalar)
 
+    // \w in scalar semantics must match letters, digits, and underscore
+    // (matching the same definition used in grapheme-cluster semantics),
+    // not just alphabetics.
+    matchTest(
+      #"\w"#,
+      ("a", true),
+      ("1", true),
+      ("_", true),
+      (" ", false),
+      semanticLevel: .unicodeScalar)
+
+    // Simple word boundaries must agree with `\w` on digits and underscore.
+    for level in [RegexSemanticLevel.graphemeCluster, .unicodeScalar] {
+      func firstMatch(_ pattern: String, _ input: String) throws -> Substring? {
+        try Regex(pattern)
+          .wordBoundaryKind(.simple)
+          .matchingSemantics(level)
+          .firstMatch(in: input)?.0
+      }
+      XCTAssertNil(try firstMatch(#"a\b"#, "a1"))
+      XCTAssertNil(try firstMatch(#"a\b"#, "a_"))
+      XCTAssertEqual(try firstMatch(#"1\b"#, "a1 "), "1")
+      XCTAssertEqual(try firstMatch(#"\b1"#, " 1"), "1")
+      // Non-ASCII digits are word characters, unless `\w` is ASCII-only.
+      XCTAssertNil(try firstMatch(#"a\b"#, "a\u{663}"))
+      XCTAssertEqual(try firstMatch(#"(?W)a\b"#, "a\u{663}"), "a")
+    }
+
     matchTest(
       #"[a]\u0301"#,
       ("a\u{301}", false),
