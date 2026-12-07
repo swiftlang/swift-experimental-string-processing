@@ -19,6 +19,7 @@ extension BidirectionalCollection where SubSequence == Substring {
   /// - Parameter regex: A regex to compare to this sequence.
   /// - Returns: `true` if the initial elements of the sequence matches the
   ///   beginning of `regex`; otherwise, `false`.
+  @_disfavoredOverload
   public func starts(with regex: some RegexComponent) -> Bool {
     let s = self[...]
     return (try? regex.regex.prefixMatch(in: s)) != nil
