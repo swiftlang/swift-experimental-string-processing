@@ -51,6 +51,23 @@ extension CountedOptionSet {
   }
 }
 
+/// A collection of characters that also conforms to `RegexComponent`.
+struct CountedRegexString: Collection, RegexComponent {
+  nonisolated(unsafe) static var regexAccessCount = 0
+
+  var base: String
+
+  var startIndex: String.Index { base.startIndex }
+  var endIndex: String.Index { base.endIndex }
+  subscript(position: String.Index) -> Character { base[position] }
+  func index(after i: String.Index) -> String.Index { base.index(after: i) }
+
+  var regex: Regex<Substring> {
+    Self.regexAccessCount += 1
+    return Regex(verbatim: base)
+  }
+}
+
 class AlgorithmTests: XCTestCase {
   func testContains() {
     XCTAssertTrue("abcde".contains("a"))
@@ -293,6 +310,28 @@ class AlgorithmTests: XCTestCase {
     // XCTAssert(type(of: splitRef) == ((Character, Int, Bool) -> [Substring]).self)
     // let splitParamsRef = "abcd".split(separator:maxSplits:omittingEmptySubsequences:)
     // XCTAssert(type(of: splitParamsRef) == ((Character, Int, Bool) -> [Substring]).self)
+  }
+
+  func testCollectionAndRegexComponentSourceCompatibility() {
+    CountedRegexString.regexAccessCount = 0
+
+    // `CountedRegexString` stands in for `String` and `Substring`, which
+    // conform to `RegexComponent` when `RegexBuilder` is imported. These
+    // calls must use the collection-based overloads, not the regex-based ones.
+    let pattern = CountedRegexString(base: "ab")
+    XCTAssertTrue("abc".starts(with: pattern))
+    XCTAssertTrue("abc"[...].starts(with: pattern))
+
+    let str = "abcab"
+    XCTAssertEqual(
+      str.replacing(pattern, with: "X", subrange: str.startIndex..<str.endIndex),
+      "XcX")
+
+    var replaced = str
+    replaced.replace(pattern, with: "X")
+    XCTAssertEqual(replaced, "XcX")
+
+    XCTAssertEqual(CountedRegexString.regexAccessCount, 0)
   }
 
   func testSplitPermutations() throws {

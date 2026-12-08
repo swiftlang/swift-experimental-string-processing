@@ -216,6 +216,7 @@ extension RangeReplaceableCollection where SubSequence == Substring {
   ///   sequence matching `regex` to replace. Default is `Int.max`.
   /// - Returns: A new collection in which all occurrences of subsequence
   /// matching `regex` in `subrange` are replaced by `replacement`.
+  @_disfavoredOverload
   @available(SwiftStdlib 5.7, *)
   public func replacing<Replacement: Collection>(
     _ regex: some RegexComponent,
@@ -262,6 +263,7 @@ extension RangeReplaceableCollection where SubSequence == Substring {
   ///   - replacement: The new elements to add to the collection.
   ///   - maxReplacements: A number specifying how many occurrences of the
   ///   sequence matching `regex` to replace. Default is `Int.max`.
+  @_disfavoredOverload
   @available(SwiftStdlib 5.7, *)
   public mutating func replace<Replacement: Collection>(
     _ regex: some RegexComponent,
