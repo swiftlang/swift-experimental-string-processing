@@ -242,7 +242,8 @@ extension Compiler.ByteCodeGen {
   mutating func emitMatchScalar(_ s: UnicodeScalar) {
     assert(options.semanticLevel == .unicodeScalar)
     if options.isCaseInsensitive && s.properties.isCased {
-      // ASCII case counterpart is `s ^ 32`, except for `k`/`K`
+      // The ASCII case counterpart is `s ^ 32`, except for `k` and `K`, which
+      // are also case-equivalent to U+212A KELVIN SIGN.
       if s.isASCII, s != "k", s != "K" {
         let otherValue = s.value ^ 32
         builder.buildMatchScalarEither(s, orScalar: UnicodeScalar(otherValue)!, boundaryCheck: false)

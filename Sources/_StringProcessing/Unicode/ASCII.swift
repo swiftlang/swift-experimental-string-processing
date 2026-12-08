@@ -107,16 +107,6 @@ extension UInt8 {
   }
 }
 
-extension Character {
-  /// Whether any of this character's scalars is an ASCII character that a
-  /// non-ASCII scalar is canonically equivalent to.
-  var _containsASCIIWithNonASCIIEquivalent: Bool {
-    unicodeScalars.contains {
-      $0.isASCII && UInt8($0.value)._hasNonASCIICanonicalEquivalent
-    }
-  }
-}
-
 extension String {
   /// Whether this literal can be matched by comparing UTF-8 bytes directly.
   func _canMatchUTF8Directly(usesCanonicalEquivalence: Bool) -> Bool {
@@ -127,45 +117,7 @@ extension String {
   /// equivalent, so each can be matched by comparing scalars directly,
   /// even under canonical equivalence.
   var _isDirectlyComparableASCII: Bool {
-    switch _isKnownASCII {
-    case (true, _):
-      return !utf8.contains(where: \._hasNonASCIICanonicalEquivalent)
-    case (false, true):
-      return false
-    case (false, false):
-      return allSatisfy(\.isASCII)
-        && !utf8.contains(where: \._hasNonASCIICanonicalEquivalent)
-    }
-  }
-  
-  var _isKnownASCII: (isASCII: Bool, isDefinitive: Bool) {
-#if _pointerBitWidth(_64)
-    precondition(MemoryLayout<String>.size == 16,
-      "unexpected String layout for this platform/ABI")
-    return withUnsafeBytes(of: self) { raw in
-      let word0 = raw.load(fromByteOffset: 0, as: UInt64.self) // _countAndFlagsBits
-      let word1 = raw.load(fromByteOffset: 8, as: UInt64.self) // discriminated object bits
-      let isSmall = (word1 & 0x2000_0000_0000_0000) != 0
-      if isSmall {
-        return ((word1 & 0x4000_0000_0000_0000) != 0, true)  // smallIsASCII bit
-      } else {
-        return ((word0 & 0x8000_0000_0000_0000) != 0, false)  // CountAndFlags.isASCIIMask
-      }
-    }
-#elseif _pointerBitWidth(_32)
-    precondition(MemoryLayout<String>.size == 12,
-      "unexpected 32-bit String layout")
-    let discriminator = raw.load(fromByteOffset: 9, as: UInt8.self)
-    let isSmall = (discriminator & 0x20) != 0
-    if isSmall {
-      return ((discriminator & 0x40) != 0, true)
-    } else {
-      let flags = raw.load(fromByteOffset: 10, as: UInt16.self)
-      return ((flags & 0x8000) != 0, false)
-    }
-#else
-    #error("Unsupported platform")
-#endif
+    utf8.allSatisfy { $0._isASCII && !$0._hasNonASCIICanonicalEquivalent }
   }
 }
 
