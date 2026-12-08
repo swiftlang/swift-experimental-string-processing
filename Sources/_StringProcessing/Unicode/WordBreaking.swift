@@ -24,8 +24,8 @@ extension Processor {
       switch semanticLevel {
       case .graphemeCluster:
         // TODO: needs benchmark coverage
-        let c = input[i]
-        return c.isWordCharacter && (c.isASCII || !usesAsciiWord)
+        return input.unicodeScalars[i].isWordScalar
+          && (!usesAsciiWord || input[i].isASCII)
       case .unicodeScalar:
         // TODO: needs benchmark coverage
         let c = input.unicodeScalars[i]

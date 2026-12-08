@@ -65,8 +65,26 @@ extension UnicodeScalar {
       default: return false
     }
   }
-  
+
   var isWordScalar: Bool {
-    properties.isAlphabetic || properties.numericType != nil || self == "_"
+    if isASCII {
+      return UInt8(truncatingIfNeeded: value)._asciiIsWord
+    }
+
+    // `Join_Control` is only these two scalar values.
+    if value == 0x200C || value == 0x200D { return true }
+
+    // Use the Unicode general category for non-ASCII values, falling back to the
+    // `isAlphabetic` property when necessary.
+    switch properties.generalCategory {
+    case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter,
+        .otherLetter, .letterNumber, .decimalNumber,
+        .nonspacingMark, .spacingMark, .enclosingMark, .connectorPunctuation:
+      return true
+    case .otherSymbol, .privateUse:
+      return properties.isAlphabetic
+    default:
+      return false
+    }
   }
 }

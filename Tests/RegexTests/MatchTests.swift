@@ -974,15 +974,137 @@ extension RegexTests {
     firstMatchTest(
       #"(?S)\v"#, input: "\r\n", match: "\r", semanticLevel: .unicodeScalar)
 
-    // \w in scalar semantics must match letters, digits, and underscore
-    // (matching the same definition used in grapheme-cluster semantics),
-    // not just alphabetics.
+    // \w in scalar semantics matches the scalars documented in
+    // UnicodeForStringProcessing.md: Alphabetic, decimal digits, Join_Control,
+    // and the Mark and Connector_Punctuation general categories.
     matchTest(
       #"\w"#,
       ("a", true),
       ("1", true),
       ("_", true),
+      ("\u{663}", true),   // ARABIC-INDIC DIGIT THREE (Nd)
+      ("\u{301}", true),   // COMBINING ACUTE ACCENT (Mn)
+      ("\u{903}", true),   // DEVANAGARI SIGN VISARGA (Mc)
+      ("\u{20DD}", true),  // COMBINING ENCLOSING CIRCLE (Me)
+      ("\u{200C}", true),  // ZERO WIDTH NON-JOINER (Join_Control)
+      ("\u{200D}", true),  // ZERO WIDTH JOINER (Join_Control)
+      ("\u{203F}", true),  // UNDERTIE (Pc)
       (" ", false),
+      ("-", false),
+      ("\u{B2}", false),   // SUPERSCRIPT TWO (numericType .digit, not .decimal)
+      ("\u{BD}", false),   // VULGAR FRACTION ONE HALF (numericType .numeric)
+      semanticLevel: .unicodeScalar)
+
+    // In grapheme-cluster semantics, `\w` matches a character that begins with
+    // a word scalar, and `\d` matches a character that is a single decimal
+    // digit scalar.
+    matchTest(
+      #"\w"#,
+      ("a", true),
+      ("_", true),
+      ("\u{663}", true),
+      ("a\u{301}", true),
+      ("_\u{301}", true),  // a combining mark doesn't change the leading scalar
+      ("\u{301}", true),   // a lone mark (Mn)
+      ("\u{200D}", true),  // Join_Control
+      ("\u{203F}", true),  // Pc
+      (" ", false),
+      ("-", false),
+      ("\u{B2}", false),
+      ("\u{BD}", false),
+      semanticLevel: .graphemeCluster)
+    matchTest(
+      #"\W"#,
+      ("_\u{301}", false),
+      ("\u{B2}", true),
+      ("-", true),
+      semanticLevel: .graphemeCluster)
+    matchTest(
+      #"\d"#,
+      ("1", true),
+      ("\u{663}", true),
+      ("1\u{301}", false),   // not a single scalar
+      ("\u{B2}", false),
+      ("\u{BD}", false),
+      ("\u{2167}", false),
+      ("a", false),
+      semanticLevel: .graphemeCluster)
+    matchTest(
+      #"\D"#,
+      ("1\u{301}", true),
+      ("\u{2167}", true),
+      ("1", false),
+      semanticLevel: .graphemeCluster)
+
+    // `\p{word}` and `[:word:]` use the same definition as `\w` in scalar
+    // semantics, in both semantic levels.
+    for level in [RegexSemanticLevel.graphemeCluster, .unicodeScalar] {
+      for pattern in [#"\w"#, #"\p{word}"#, #"[[:word:]]"#, #"\p{Word}"#] {
+        if pattern == #"\w"# && level == .graphemeCluster { continue }
+        matchTest(
+          pattern,
+          ("a", true),
+          ("1", true),
+          ("_", true),
+          ("\u{663}", true),   // Nd
+          ("\u{301}", true),   // Mn
+          ("\u{203F}", true),  // Pc
+          ("\u{200D}", true),  // Join_Control
+          (" ", false),
+          ("-", false),
+          ("\u{2013}", false), // EN DASH
+          ("\u{2014}", false), // EM DASH
+          ("\u{B2}", false),   // not a decimal digit
+          semanticLevel: level)
+      }
+    }
+
+    // `[:alnum:]` is alpha or a decimal digit.
+    for level in [RegexSemanticLevel.graphemeCluster, .unicodeScalar] {
+      for pattern in [#"\p{alnum}"#, #"[[:alnum:]]"#] {
+        matchTest(
+          pattern,
+          ("a", true),
+          ("1", true),
+          ("\u{663}", true),   // ARABIC-INDIC DIGIT THREE (Nd)
+          ("\u{2167}", true),  // ROMAN NUMERAL EIGHT (Alphabetic)
+          ("_", false),
+          ("-", false),
+          (" ", false),
+          ("\u{301}", false),  // marks are not alphanumeric
+          ("\u{B2}", false),   // SUPERSCRIPT TWO
+          ("\u{BD}", false),   // VULGAR FRACTION ONE HALF
+          semanticLevel: level)
+      }
+    }
+
+    // \d in scalar semantics matches decimal digits only, so digits are always
+    // a subset of word characters.
+    matchTest(
+      #"\d"#,
+      ("1", true),
+      ("\u{663}", true),   // ARABIC-INDIC DIGIT THREE (Nd)
+      ("\u{FF11}", true),  // FULLWIDTH DIGIT ONE (Nd)
+      ("a", false),
+      ("\u{B2}", false),   // SUPERSCRIPT TWO (numericType .digit)
+      ("\u{BD}", false),   // VULGAR FRACTION ONE HALF (numericType .numeric)
+      ("\u{2167}", false), // ROMAN NUMERAL EIGHT (Nl)
+      semanticLevel: .unicodeScalar)
+    matchTest(
+      #"\D"#,
+      ("1", false),
+      ("\u{B2}", true),
+      ("\u{2167}", true),
+      ("a", true),
+      semanticLevel: .unicodeScalar)
+    matchTest(
+      #"\W"#,
+      ("a", false),
+      ("\u{301}", false),
+      ("\u{200D}", false),
+      ("\u{203F}", false),
+      ("\u{B2}", true),
+      ("-", true),
       semanticLevel: .unicodeScalar)
 
     // Simple word boundaries must agree with `\w` on digits and underscore.
@@ -995,6 +1117,8 @@ extension RegexTests {
       }
       XCTAssertNil(try firstMatch(#"a\b"#, "a1"))
       XCTAssertNil(try firstMatch(#"a\b"#, "a_"))
+      XCTAssertNil(try firstMatch(#"a\b"#, "a_\u{301}"))
+      XCTAssertNil(try firstMatch(#"a\b"#, "a\u{301}"))
       XCTAssertEqual(try firstMatch(#"1\b"#, "a1 "), "1")
       XCTAssertEqual(try firstMatch(#"\b1"#, " 1"), "1")
       // Non-ASCII digits are word characters, unless `\w` is ASCII-only.
@@ -1420,7 +1544,7 @@ extension RegexTests {
 
     firstMatchTest(#"[12]"#, input: "1️⃣", match: nil)
     firstMatchTest(#"[1-2]"#, input: "1️⃣", match: nil)
-    firstMatchTest(#"[\d]"#, input: "1️⃣", match: "1️⃣")
+    firstMatchTest(#"[\d]"#, input: "1️⃣", match: nil)
     firstMatchTest(#"(?P)[\d]"#, input: "1️⃣", match: nil)
     firstMatchTest("[0-2&&1-3]", input: "1️⃣", match: nil)
     firstMatchTest("[1-2e\u{301}]", input: "1️⃣", match: nil)
@@ -2427,14 +2551,16 @@ extension RegexTests {
     matchTest(
       #"\d+"#,
       ("123", true),
-      ("¹೨¾", true))
+      ("೧೨೩", true))
     matchTest(
       #"(?D)\d+"#,
       ("123", true),
+      ("೧೨೩", false),
       ("¹೨¾", false))
     matchTest(
       #"(?P)\d+"#,
       ("123", true),
+      ("೧೨೩", false),
       ("¹೨¾", false))
 
     // 'W' ASCII-only word characters (and word boundaries)
@@ -2676,9 +2802,8 @@ extension RegexTests {
     
     // \d
     firstMatchTest(#"\d"#, input: "5", match: "5")
-    // FIXME: \d shouldn't match a digit composed with a non-digit character
-    firstMatchTest(#"\d"#, input: "5\u{305}", match: nil,
-              xfail: true)
+    // \d doesn't match a digit composed with a non-digit character
+    firstMatchTest(#"\d"#, input: "5\u{305}", match: nil)
     // \p{Number}
     firstMatchTest(#"\p{Number}"#, input: "5", match: "5")
     // FIXME: \p{Number} shouldn't match a number composed with a non-number character

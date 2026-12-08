@@ -347,9 +347,12 @@ extension String {
       matched = true
     case .digit:
       if isScalarSemantics {
-        matched = scalar.properties.numericType != nil && asciiCheck
+        matched = scalar.properties.numericType == .decimal
+          && asciiCheck
       } else {
-        matched = char.isNumber && asciiCheck
+        matched = scalar.properties.numericType == .decimal
+          && char.hasExactlyOneScalar
+          && asciiCheck
       }
     case .horizontalWhitespace:
       if isScalarSemantics {
@@ -381,11 +384,9 @@ extension String {
         matched = char.isWhitespace && asciiCheck
       }
     case .word:
-      if isScalarSemantics {
-        matched = scalar.isWordScalar && asciiCheck
-      } else {
-        matched = char.isWordCharacter && asciiCheck
-      }
+      // One check works for both semantics, since a grapheme cluster just
+      // needs to start with a "word" scalar to match.
+      matched = scalar.isWordScalar && asciiCheck
     }
 
     if isInverted {

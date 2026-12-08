@@ -45,7 +45,7 @@ struct _CharacterClassModel: Hashable {
     case any = 0
     /// Any grapheme cluster
     case anyGrapheme
-    /// Character.isDigit
+    /// A decimal digit, defined as a single-scalar with general category `Nd`.
     case digit
     /// Horizontal whitespace: `[:blank:]`, i.e
     /// `[\p{gc=Space_Separator}\N{CHARACTER TABULATION}]
@@ -56,7 +56,8 @@ struct _CharacterClassModel: Hashable {
     case verticalWhitespace
     /// Character.isWhitespace
     case whitespace
-    /// Character.isLetter or Character.isDigit or Character == "_"
+    /// A word character, defined as alphabetic, decimal, `Join_Control`, or in the
+    /// general category `Mark` or `Connector_Punctuation`.
     case word
   }
 
