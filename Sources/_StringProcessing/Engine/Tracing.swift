@@ -85,6 +85,9 @@ extension Instruction: CustomStringConvertible {
       } else {
         return "matchScalar '\(scalar)' boundaryCheck: \(boundaryCheck)"
       }
+    case .matchScalarEither:
+      let (first, second, boundaryCheck) = payload.scalarEitherPayload
+      return "matchScalarEither '\(first)' '\(second)' boundaryCheck: \(boundaryCheck)"
     case .moveCurrentPosition:
       let reg = payload.position
       return "\(opcode) -> pos[\(reg)]"

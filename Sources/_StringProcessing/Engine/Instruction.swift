@@ -112,11 +112,19 @@ extension Instruction {
     /// Operands: Scalar value to match against and booleans
     case matchScalar
 
+    /// Match against one of two scalars, and possibly perform a boundary check.
+    ///
+    ///     matchScalarEither(_: Unicode.Scalar, _: Unicode.Scalar, boundaryCheck: Bool)
+    ///
+    /// Operands: the two scalar values to match against and a boolean
+    case matchScalarEither
+
     /// Match directly (binary semantics) against a series of UTF-8 bytes
     ///
     /// NOTE: Compiler should ensure to only emit this instruction when normalization
-    /// is not required. E.g., scalar-semantic mode or when the matched portion is entirely ASCII
-    /// (which is invariant under NFC). Similary, this is case-sensitive.
+    /// is not required. E.g., scalar-semantic mode or when the matched portion is ASCII
+    /// with no canonically equivalent non-ASCII scalar (`;`, `K` and `` ` `` have
+    /// one). Similarly, this is case-sensitive.
     ///
     /// TODO: should we add case-insensitive?
     ///
