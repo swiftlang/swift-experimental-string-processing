@@ -207,6 +207,19 @@ extension MEProgram.Builder {
     instructions.append(.init(.matchScalar, .init(scalar: s, caseInsensitive: false, boundaryCheck: boundaryCheck)))
   }
   
+  /// Match either `s` or `other` as a single scalar, such as an ASCII scalar
+  /// and its non-ASCII canonical equivalent, or a pair of ASCII letters that
+  /// differ only by case.
+  mutating func buildMatchScalarEither(
+    _ s: Unicode.Scalar,
+    orScalar other: Unicode.Scalar,
+    boundaryCheck: Bool
+  ) {
+    instructions.append(.init(
+      .matchScalarEither,
+      .init(scalar: s, orScalar: other, boundaryCheck: boundaryCheck)))
+  }
+
   mutating func buildMatchScalarCaseInsensitive(_ s: Unicode.Scalar, boundaryCheck: Bool) {
     instructions.append(.init(.matchScalar, .init(scalar: s, caseInsensitive: true, boundaryCheck: boundaryCheck)))
   }
