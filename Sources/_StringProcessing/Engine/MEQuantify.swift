@@ -55,22 +55,22 @@ extension Processor {
 
     case .asciiChar:
       if isZeroOrMore {
-        matchResult = input.matchZeroOrMoreScalar(
-          Unicode.Scalar(payload.asciiChar),
+        matchResult = input.matchZeroOrMoreASCIIChar(
+          payload.asciiChar,
           at: currentPosition,
           limitedBy: end,
           produceSavePointRange: produceSavePointRange,
           isScalarSemantics: isScalarSemantics)
       } else if isOneOrMore {
-        matchResult = input.matchOneOrMoreScalar(
-          Unicode.Scalar(payload.asciiChar),
+        matchResult = input.matchOneOrMoreASCIIChar(
+          payload.asciiChar,
           at: currentPosition,
           limitedBy: end,
           produceSavePointRange: produceSavePointRange,
           isScalarSemantics: isScalarSemantics)
       } else {
-        matchResult = input.matchQuantifiedScalar(
-          Unicode.Scalar(payload.asciiChar),
+        matchResult = input.matchQuantifiedASCIIChar(
+          payload.asciiChar,
           at: currentPosition,
           limitedBy: end,
           minMatches: minMatches,
@@ -152,6 +152,63 @@ extension Processor {
   }
 }
 
+
+extension String {
+  /// Scans consecutive elements of `range`, up to `maxCount`, that are each a
+  /// single ASCII byte matched by the given predicate.
+  ///
+  /// The scan stops at a CR-LF pair if `stopsAtCRLF` is true, and before a byte
+  /// that could continue a character if `checksNeighbors` is true, so that the
+  /// general matching path can take over from there.
+  ///
+  /// - Parameters:
+  ///   - range: The range of the searched substring.
+  ///   - maxCount: The maximum number of ASCII characters that may be
+  ///     matched.
+  ///   - stopsAtCRLF: Whether a CR-LF pair ends the run, because it should
+  ///     match as a single element.
+  ///   - checksNeighbors: Whether to look at the next byte to determine
+  ///     whether to extend the run.
+  /// - Returns: A tuple with the number of elements accepted and the
+  ///   Boolean `isFinal`. `isFinal` is `true` if the scan stops for
+  ///   a definitive reason (a rejected ASCII byte or the end of the range),
+  ///   and `false` if the general path should be used (a non-ASCII
+  ///   byte or other stop).
+  @inline(__always)
+  fileprivate func _asciiRun(
+    in range: Range<Index>,
+    maxCount: Int,
+    stopsAtCRLF: Bool,
+    checksNeighbors: Bool,
+    where predicate: (UInt8) -> Bool
+  ) -> (count: Int, isFinal: Bool) {
+    var count = 0
+    var i = range.lowerBound
+    while count < maxCount, i < range.upperBound {
+      let b = utf8[i]
+      guard b._isASCII else { return (count, false) }
+      let next = utf8.index(after: i)
+      if stopsAtCRLF
+          && b == ._carriageReturn
+          && next < range.upperBound
+          && utf8[next] == ._lineFeed
+      {
+        return (count, false)
+      }
+      if checksNeighbors
+          && next < range.upperBound
+          && !utf8[next]._isSub300StartingByte
+      {
+        return (count, false)
+      }
+      guard predicate(b) else { return (count, true) }
+      count &+= 1
+      i = next
+    }
+    return (count, i == range.upperBound)
+  }
+}
+
 /// MARK: - Non-reluctant quantification operations on String
 
 extension String {
@@ -167,6 +224,8 @@ extension String {
     maxMatches: UInt64,
     produceSavePointRange: Bool,
     isScalarSemantics: Bool,
+    asciiMatches: (UInt8) -> Bool,
+    crLFIsSingleElement: Bool = false,
     _ doMatch: (
      _ currentPosition: Index, _ limitedBy: Index, _ isScalarSemantics: Bool
     ) -> Index?
@@ -183,6 +242,27 @@ extension String {
     var numMatches = 0
 
     while numMatches < maxMatches {
+      let (runLength, runIsFinal) = _asciiRun(
+        in: currentPosition..<end,
+        maxCount: Int(clamping: maxMatches &- UInt64(truncatingIfNeeded: numMatches)),
+        stopsAtCRLF: !isScalarSemantics || crLFIsSingleElement,
+        checksNeighbors: !isScalarSemantics,
+        where: asciiMatches)
+      if runLength > 0 {
+        // Every element of the run is a single byte.
+        let runStart = currentPosition
+        currentPosition = utf8.index(runStart, offsetBy: runLength)
+        if produceSavePointRange {
+          if numMatches < minMatches
+              && UInt64(truncatingIfNeeded: numMatches &+ runLength) >= minMatches {
+            rangeStart = utf8.index(
+              runStart, offsetBy: Int(minMatches) &- numMatches)
+          }
+          rangeEnd = utf8.index(before: currentPosition)
+        }
+        numMatches &+= runLength
+      }
+      if runIsFinal || numMatches >= maxMatches { break }
       guard let next = doMatch(
         currentPosition, end, isScalarSemantics
       ) else {
@@ -241,7 +321,8 @@ extension String {
       minMatches: 0,
       maxMatches: UInt64.max,
       produceSavePointRange: produceSavePointRange,
-      isScalarSemantics: isScalarSemantics
+      isScalarSemantics: isScalarSemantics,
+      asciiMatches: { asciiBitset.matches($0) }
     ) { currentPosition, end, isScalarSemantics in
       matchASCIIBitset(
         asciiBitset,
@@ -263,7 +344,8 @@ extension String {
       minMatches: 1,
       maxMatches: UInt64.max,
       produceSavePointRange: produceSavePointRange,
-      isScalarSemantics: isScalarSemantics
+      isScalarSemantics: isScalarSemantics,
+      asciiMatches: { asciiBitset.matches($0) }
     ) { currentPosition, end, isScalarSemantics in
       matchASCIIBitset(
         asciiBitset,
@@ -288,7 +370,8 @@ extension String {
       minMatches: minMatches,
       maxMatches: maxMatches,
       produceSavePointRange: produceSavePointRange,
-      isScalarSemantics: isScalarSemantics
+      isScalarSemantics: isScalarSemantics,
+      asciiMatches: { asciiBitset.matches($0) }
     ) { currentPosition, end, isScalarSemantics in
       matchASCIIBitset(
         asciiBitset,
@@ -298,20 +381,23 @@ extension String {
     }
   }
 
-  fileprivate func matchZeroOrMoreScalar(
-    _ scalar: Unicode.Scalar,
+  fileprivate func matchZeroOrMoreASCIIChar(
+    _ asciiChar: UInt8,
     at currentPosition: Index,
     limitedBy end: Index,
     produceSavePointRange: Bool,
     isScalarSemantics: Bool
   ) -> (next: Index, savePointRange: Range<Index>?)? {
-    _runQuantLoop(
+    assert(asciiChar._isASCII)
+    let scalar = Unicode.Scalar(asciiChar)
+    return _runQuantLoop(
       at: currentPosition,
       limitedBy: end,
       minMatches: 0,
       maxMatches: UInt64.max,
       produceSavePointRange: produceSavePointRange,
-      isScalarSemantics: isScalarSemantics
+      isScalarSemantics: isScalarSemantics,
+      asciiMatches: { $0 == asciiChar }
     ) { currentPosition, end, isScalarSemantics in
       matchScalar(
         scalar,
@@ -321,20 +407,23 @@ extension String {
         isCaseInsensitive: false)
     }
   }
-  fileprivate func matchOneOrMoreScalar(
-    _ scalar: Unicode.Scalar,
+  fileprivate func matchOneOrMoreASCIIChar(
+    _ asciiChar: UInt8,
     at currentPosition: Index,
     limitedBy end: Index,
     produceSavePointRange: Bool,
     isScalarSemantics: Bool
   ) -> (next: Index, savePointRange: Range<Index>?)? {
-    _runQuantLoop(
+    assert(asciiChar._isASCII)
+    let scalar = Unicode.Scalar(asciiChar)
+    return _runQuantLoop(
       at: currentPosition,
       limitedBy: end,
       minMatches: 1,
       maxMatches: UInt64.max,
       produceSavePointRange: produceSavePointRange,
-      isScalarSemantics: isScalarSemantics
+      isScalarSemantics: isScalarSemantics,
+      asciiMatches: { $0 == asciiChar }
     ) { currentPosition, end, isScalarSemantics in
       matchScalar(
         scalar,
@@ -346,8 +435,8 @@ extension String {
     }
   }
 
-  fileprivate func matchQuantifiedScalar(
-    _ scalar: Unicode.Scalar,
+  fileprivate func matchQuantifiedASCIIChar(
+    _ asciiChar: UInt8,
     at currentPosition: Index,
     limitedBy end: Index,
     minMatches: UInt64,
@@ -355,13 +444,16 @@ extension String {
     produceSavePointRange: Bool,
     isScalarSemantics: Bool
   ) -> (next: Index, savePointRange: Range<Index>?)? {
-    _runQuantLoop(
+    assert(asciiChar._isASCII)
+    let scalar = Unicode.Scalar(asciiChar)
+    return _runQuantLoop(
       at: currentPosition,
       limitedBy: end,
       minMatches: minMatches,
       maxMatches: maxMatches,
       produceSavePointRange: produceSavePointRange,
-      isScalarSemantics: isScalarSemantics
+      isScalarSemantics: isScalarSemantics,
+      asciiMatches: { $0 == asciiChar }
     ) { currentPosition, end, isScalarSemantics in
       matchScalar(
         scalar,
@@ -388,7 +480,9 @@ extension String {
       minMatches: 0,
       maxMatches: UInt64.max,
       produceSavePointRange: produceSavePointRange,
-      isScalarSemantics: isScalarSemantics
+      isScalarSemantics: isScalarSemantics,
+      asciiMatches: { $0._asciiMatches(builtinCC, isInverted: isInverted) },
+      crLFIsSingleElement: builtinCC == .newlineSequence
     ) { currentPosition, end, isScalarSemantics in
       matchBuiltinCC(
         builtinCC,
@@ -414,7 +508,9 @@ extension String {
       minMatches: 1,
       maxMatches: UInt64.max,
       produceSavePointRange: produceSavePointRange,
-      isScalarSemantics: isScalarSemantics
+      isScalarSemantics: isScalarSemantics,
+      asciiMatches: { $0._asciiMatches(builtinCC, isInverted: isInverted) },
+      crLFIsSingleElement: builtinCC == .newlineSequence
     ) { currentPosition, end, isScalarSemantics in
       matchBuiltinCC(
         builtinCC,
@@ -443,7 +539,9 @@ extension String {
       minMatches: minMatches,
       maxMatches: maxMatches,
       produceSavePointRange: produceSavePointRange,
-      isScalarSemantics: isScalarSemantics
+      isScalarSemantics: isScalarSemantics,
+      asciiMatches: { $0._asciiMatches(builtinCC, isInverted: isInverted) },
+      crLFIsSingleElement: builtinCC == .newlineSequence
     ) { currentPosition, end, isScalarSemantics in
       matchBuiltinCC(
         builtinCC,
@@ -468,7 +566,8 @@ extension String {
       minMatches: 0,
       maxMatches: UInt64.max,
       produceSavePointRange: produceSavePointRange,
-      isScalarSemantics: isScalarSemantics
+      isScalarSemantics: isScalarSemantics,
+      asciiMatches: { anyMatchesNewline || !($0 >= ._lineFeed && $0 <= ._carriageReturn) }
     ) { currentPosition, end, isScalarSemantics in
       matchRegexDot(
         at: currentPosition,
@@ -490,7 +589,8 @@ extension String {
       minMatches: 1,
       maxMatches: UInt64.max,
       produceSavePointRange: produceSavePointRange,
-      isScalarSemantics: isScalarSemantics
+      isScalarSemantics: isScalarSemantics,
+      asciiMatches: { anyMatchesNewline || !($0 >= ._lineFeed && $0 <= ._carriageReturn) }
     ) { currentPosition, end, isScalarSemantics in
       matchRegexDot(
         at: currentPosition,
@@ -515,7 +615,8 @@ extension String {
       minMatches: minMatches,
       maxMatches: maxMatches,
       produceSavePointRange: produceSavePointRange,
-      isScalarSemantics: isScalarSemantics
+      isScalarSemantics: isScalarSemantics,
+      asciiMatches: { anyMatchesNewline || !($0 >= ._lineFeed && $0 <= ._carriageReturn) }
     ) { currentPosition, end, isScalarSemantics in
       matchRegexDot(
         at: currentPosition,

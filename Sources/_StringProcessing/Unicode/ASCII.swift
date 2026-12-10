@@ -78,6 +78,26 @@ extension UInt8 {
     assert(_isASCII)
     return _asciiIsDigit || _asciiIsLetter || self == ._underscore
   }
+
+  /// Assuming we're ASCII, whether we are matched by the built-in character
+  /// class `cc`, inverted if `isInverted`.
+  func _asciiMatches(
+    _ cc: _CharacterClassModel.Representation,
+    isInverted: Bool
+  ) -> Bool {
+    assert(_isASCII)
+    let result: Bool
+    switch cc {
+    case .any, .anyGrapheme: result = true
+    case .digit: result = _asciiIsDigit
+    case .horizontalWhitespace: result = _asciiIsHorizontalWhitespace
+    case .verticalWhitespace: result = _asciiIsVerticalWhitespace
+    case .newlineSequence: result = _asciiIsVerticalWhitespace
+    case .whitespace: result = _asciiIsWhitespace
+    case .word: result = _asciiIsWord
+    }
+    return result != isInverted
+  }
 }
 
 extension UInt8 {
