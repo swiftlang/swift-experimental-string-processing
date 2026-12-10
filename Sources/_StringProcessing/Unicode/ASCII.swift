@@ -101,6 +101,42 @@ extension UInt8 {
 }
 
 extension UInt8 {
+  /// Assuming we're ASCII, our Word_Break property value, collapsed to the
+  /// classes that behave distinctly among ASCII scalars.
+  var _asciiWordBreakClass: _ASCIIWordBreakClass {
+    assert(_isASCII)
+    switch self {
+    case _a..._z, _A..._Z: return .letter
+    case _0..._9: return .digit
+    case ._underscore: return .extendNumLet
+    case UInt8(ascii: ":"): return .midLetter
+    case UInt8(ascii: "."), UInt8(ascii: "'"): return .midNumLetQuote
+    case UInt8(ascii: ","), UInt8(ascii: ";"): return .midNum
+    case ._space: return .space
+    case ._carriageReturn: return .carriageReturn
+    case ._lineFeed, ._lineTab, ._formFeed: return .newline
+    default: return .other
+    }
+  }
+}
+
+enum _ASCIIWordBreakClass {
+  case letter, digit, extendNumLet
+  case midLetter, midNumLetQuote, midNum
+  case space, carriageReturn, newline
+  case other
+
+  var isAlwaysWithinWord: Bool {
+    switch self {
+    case .letter, .digit, .extendNumLet:
+      true
+    default:
+      false
+    }
+  }
+}
+
+extension UInt8 {
   /// Whether this ASCII scalar is canonically equivalent to a non-ASCII
   /// scalar.
   ///

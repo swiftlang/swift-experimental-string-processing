@@ -44,6 +44,21 @@ extension Processor {
   func isAtStartOfLine(_ payload: AssertionPayload) -> Bool {
     // TODO: needs benchmark coverage
     if currentPosition == subjectBounds.lowerBound { return true }
+    let prev = input.utf8[input.utf8.index(before: currentPosition)]
+    if prev._isASCII {
+      switch payload.semanticLevel {
+      case .graphemeCluster:
+        // A line can't start in the middle of '\r\n'
+        if prev != ._carriageReturn
+            || currentPosition == input.endIndex
+            || input.utf8[currentPosition] != ._lineFeed
+        {
+          return prev._asciiIsVerticalWhitespace
+        }
+      case .unicodeScalar:
+        return prev._asciiIsVerticalWhitespace
+      }
+    }
     switch payload.semanticLevel {
     case .graphemeCluster:
       return input[input.index(before: currentPosition)].isNewline
@@ -55,6 +70,10 @@ extension Processor {
   func isAtEndOfLine(_ payload: AssertionPayload) -> Bool {
     // TODO: needs benchmark coverage
     if currentPosition == subjectBounds.upperBound { return true }
+    let next = input.utf8[currentPosition]
+    if next._isASCII {
+      return next._asciiIsVerticalWhitespace
+    }
     switch payload.semanticLevel {
     case .graphemeCluster:
       return input[currentPosition].isNewline
@@ -116,14 +135,14 @@ extension Processor {
       if payload.usesSimpleUnicodeBoundaries {
         return atSimpleBoundary(payload.usesASCIIWord, payload.semanticLevel)
       } else {
-        return input.isOnWordBoundary(at: currentPosition, in: subjectBounds, using: &wordIndexCache, &wordIndexMaxIndex)
+        return input.isOnWordBoundary(at: currentPosition, in: subjectBounds, using: &wordIndexCache, cachedRange: &wordIndexCachedRange)
       }
 
     case .notWordBoundary:
       if payload.usesSimpleUnicodeBoundaries {
         return !atSimpleBoundary(payload.usesASCIIWord, payload.semanticLevel)
       } else {
-        return !input.isOnWordBoundary(at: currentPosition, in: subjectBounds, using: &wordIndexCache, &wordIndexMaxIndex)
+        return !input.isOnWordBoundary(at: currentPosition, in: subjectBounds, using: &wordIndexCache, cachedRange: &wordIndexCachedRange)
       }
     }
   }

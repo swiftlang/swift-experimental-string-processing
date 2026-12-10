@@ -57,7 +57,7 @@ struct Processor {
   // MARK: Update-only state
 
   var wordIndexCache: Set<String.Index>? = nil
-  var wordIndexMaxIndex: String.Index? = nil
+  var wordIndexCachedRange: Range<String.Index>? = nil
 
   // MARK: Resettable state
 

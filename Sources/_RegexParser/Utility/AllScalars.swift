@@ -53,4 +53,8 @@ extension Unicode.Scalar {
   public static var allScalars: AllScalars {
     AllScalars()
   }
+
+  public static var allASCII: some RandomAccessCollection<UnicodeScalar> {
+    AllScalars().prefix(128)
+  }
 }
