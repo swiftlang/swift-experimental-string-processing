@@ -259,19 +259,26 @@ extension Processor {
   // Match against the current input element. Returns whether
   // it succeeded vs signaling an error.
   mutating func match(
-    _ e: Element, isCaseInsensitive: Bool
+    _ reg: ElementRegister, isCaseInsensitive: Bool
   ) -> Bool {
-    guard let next = input.match(
-      e,
-      at: currentPosition,
-      limitedBy: end,
-      isCaseInsensitive: isCaseInsensitive
+    guard let next = _matchImpl(
+      reg, isCaseInsensitive: isCaseInsensitive
     ) else {
       signalFailure()
       return false
     }
     currentPosition = next
     return true
+  }
+
+  fileprivate func _matchImpl(
+    _ reg: ElementRegister, isCaseInsensitive: Bool
+  ) -> Position? {
+    input.match(
+      registers.elements[reg.rawValue],
+      at: currentPosition,
+      limitedBy: end,
+      isCaseInsensitive: isCaseInsensitive)
   }
 
   // Match against the current input prefix. Returns whether
@@ -331,22 +338,31 @@ extension Processor {
     return true
   }
 
-  // TODO: bytes should be a Span or RawSpan
   mutating func matchUTF8(
-    _ bytes: Array<UInt8>,
+    _ reg: UTF8Register,
     boundaryCheck: Bool
   ) -> Bool {
-    guard let next = input.matchUTF8(
-      bytes,
-      at: currentPosition,
-      limitedBy: end,
-      boundaryCheck: boundaryCheck
-    ) else {
+    guard let next = _matchUTF8Impl(reg, boundaryCheck: boundaryCheck) else {
       signalFailure()
       return false
     }
     currentPosition = next
     return true
+  }
+
+  // TODO: bytes should be a Span or RawSpan
+  fileprivate func _matchUTF8Impl(
+    _ reg: UTF8Register,
+    boundaryCheck: Bool
+  ) -> Position? {
+    // The register isn't loaded until here, so that the UTF-8 array can be borrowed.
+    // If the read happend before/within a mutating method, the additional reference
+    // adds retain/release traffic.
+    input.matchUTF8(
+      registers.utf8Contents[reg.rawValue],
+      at: currentPosition,
+      limitedBy: end,
+      boundaryCheck: boundaryCheck)
   }
 
   // If we have a bitset we know that the CharacterClass only matches against
@@ -591,7 +607,7 @@ extension Processor {
       }
     case .match:
       let (isCaseInsensitive, reg) = payload.elementPayload
-      if match(registers[reg], isCaseInsensitive: isCaseInsensitive) {
+      if match(reg, isCaseInsensitive: isCaseInsensitive) {
         controller.step()
       }
 
@@ -615,10 +631,7 @@ extension Processor {
 
     case .matchUTF8:
       let (utf8Reg, boundaryCheck) = payload.matchUTF8Payload
-      let utf8Content = registers[utf8Reg]
-      if matchUTF8(
-        utf8Content, boundaryCheck: boundaryCheck
-      ) {
+      if matchUTF8(utf8Reg, boundaryCheck: boundaryCheck) {
         controller.step()
       }
 
