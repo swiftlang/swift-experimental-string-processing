@@ -633,7 +633,7 @@ extension Unicode.POSIXProperty {
     switch self {
     case .alnum:
       return consume(propertyScalarPredicate {
-        $0.isAlphabetic || $0.numericType != nil
+        $0.isAlphabetic || $0.numericType == .decimal
       })
     case .blank:
       return consume { s in
@@ -656,12 +656,8 @@ extension Unicode.POSIXProperty {
         p.generalCategory != .control
       })
     case .word:
-      return consume(propertyScalarPredicate { p in
-        // FIXME: better def
-        p.isAlphabetic || p.numericType != nil
-        || p.isJoinControl
-        || p.isDash// marks and connectors...
-      })
+      // FIXME: Apply ASCII-only options, like `\w`
+      return consume { $0.isWordScalar }
 
     case .xdigit:
       return consume(propertyScalarPredicate(\.isHexDigit)) // or number
