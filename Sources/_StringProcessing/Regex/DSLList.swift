@@ -11,7 +11,13 @@
 
 internal import _RegexParser
 
+/// A flat representation of the DSL tree structure.
 struct DSLList {
+  /// The nodes of the tree, stored in preorder.
+  ///
+  /// Each node is followed by its child subtrees, with the number of
+  /// children (not the number of nodes that make up its subtrees) given
+  /// by `directChildren`.
   var nodes: [DSLTree.Node]
   
   // experimental
@@ -85,49 +91,49 @@ extension DSLTree.Node {
   }
 }
 
+// MARK: - DSLList Walkers
+//
+// Every method that walks a `DSLList` using a cursor index must guarantee as
+// a postcondition that the cursor is just past the initial position's subtree.
+// This allows callers to continue reading at the next sibling of the initial
+// node.
+
 extension ArraySlice<DSLTree.Node> {
-  internal func skipNode(_ position: inout Int) {
-    guard position < endIndex else {
-      return
+  /// Returns the index just past the subtree with its root at the given position.
+  internal func indexAfterNode(at position: Int) -> Int {
+    precondition(
+      UInt(truncatingIfNeeded: position) <= endIndex,
+      "Can't find index after out-of-bounds node")
+    var index = position
+    // The number of subtrees still to be read, starting with the one rooted
+    // at `position`. Each node replaces itself with its children.
+    var pending = 1
+    while pending > 0 && index < endIndex {
+      pending += self[index].directChildren - 1
+      index += 1
     }
-    switch self[position] {
-    case let .orderedChoice(n):
-      for _ in 0..<n {
-        position += 1
-        skipNode(&position)
-      }
-      
-    case let .concatenation(n):
-      for _ in 0..<n {
-        position += 1
-        skipNode(&position)
-      }
-      
-    case .capture, .nonCapturingGroup, .ignoreCapturesInTypedOutput,
-        .limitCaptureNesting, .quantification:
-      position += 1
-      skipNode(&position)
-      
-    case .customCharacterClass, .atom, .quotedLiteral, .matcher, .conditional,
-        .absentFunction, .consumer, .characterPredicate, .trivia, .empty:
-      break
-    }
+    return index
+  }
+
+  /// Removes the first node and its entire subtree.
+  internal mutating func dropFirstSubtree() {
+    self = self[indexAfterNode(at: startIndex)...]
   }
 }
 
 extension DSLList {
-  internal func skipNode(_ position: inout Int) {
-    nodes[...].skipNode(&position)
+  /// Returns the index just past the subtree with its root at the given position.
+  internal func indexAfterNode(at position: Int) -> Int {
+    nodes[...].indexAfterNode(at: position)
   }
-  
+
   func indexOfCoalescableAtom(startingAt position: Int, findLast: Bool = false) -> Int? {
     switch nodes[position] {
     case .concatenation(let count):
       var position = position + 1
       if findLast {
         for _ in (0..<count).dropLast() {
-          skipNode(&position)
-          position += 1
+          position = indexAfterNode(at: position)
         }
       }
       return indexOfCoalescableAtom(startingAt: position, findLast: findLast)

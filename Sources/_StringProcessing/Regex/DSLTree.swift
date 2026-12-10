@@ -577,14 +577,7 @@ extension CaptureList.Builder {
     case .limitCaptureNesting:
       addCaptures(in: &list, optionalNesting: nesting.disablingNesting, visibleInTypedOutput: visibleInTypedOutput)
       
-    case let .conditional(cond):
-      switch cond.ast {
-      case .group:
-        addCaptures(in: &list, optionalNesting: nesting, visibleInTypedOutput: visibleInTypedOutput)
-      default:
-        break
-      }
-
+    case .conditional:
       addCaptures(in: &list, optionalNesting: nesting.addingOptional, visibleInTypedOutput: visibleInTypedOutput)
       addCaptures(in: &list, optionalNesting: nesting.addingOptional, visibleInTypedOutput: visibleInTypedOutput)
 
@@ -595,17 +588,8 @@ extension CaptureList.Builder {
       }
       addCaptures(in: &list, optionalNesting: optNesting, visibleInTypedOutput: visibleInTypedOutput)
 
-    case let .absentFunction(abs):
-      switch abs.ast.kind {
-      case .expression(_, _, _):
-        addCaptures(in: &list, optionalNesting: nesting, visibleInTypedOutput: visibleInTypedOutput)
-      case .clearer, .repeater, .stopper:
-        break
-      #if RESILIENT_LIBRARIES
-      @unknown default:
-        fatalError()
-      #endif
-      }
+    case .absentFunction:
+      break
 
     case .matcher:
       break
@@ -648,71 +632,6 @@ extension Sequence<DSLTree.Node> {
     }
     return Substring.self
   }
-}
-
-// MARK: Required first and last atoms
-
-private func _requiredAtomImpl(_ list: inout ArraySlice<DSLTree.Node>) -> DSLTree.Atom?? {
-  guard let node = list.popFirst() else {
-    return nil
-  }
-  switch node {
-  case .atom(let atom):
-    return switch atom {
-    case .changeMatchingOptions:
-      nil
-    default:
-      atom
-    }
-
-  // In a concatenation, the first definitive child provides the answer.
-  case .concatenation(let count):
-    for _ in 0..<count {
-      if let result = _requiredAtomImpl(&list) {
-        return result
-      }
-    }
-    return nil
-
-  // For a quoted literal, we can look at the first char
-  // TODO: matching semantics???
-  case .quotedLiteral(let str, _):
-    return str.first.map(DSLTree.Atom.char)
-  
-  // TODO: custom character classes could/should participate here somehow
-  case .customCharacterClass:
-    return .some(nil)
-    
-  // Trivia/empty have no effect.
-  case .trivia, .empty:
-    return nil
-    
-  // For alternation and conditional, no required first (this could change
-  // if we identify the _same_ required first atom across all possibilities).
-  case .orderedChoice, .conditional:
-    return .some(nil)
-
-  // Groups (and other parent nodes) defer to the child.
-  case .nonCapturingGroup, .capture,
-      .ignoreCapturesInTypedOutput,
-      .limitCaptureNesting:
-    return _requiredAtomImpl(&list)
-
-  // A quantification that doesn't require its child to exist can still
-  // allow a start-only match. (e.g. `/(foo)?^bar/`)
-  case .quantification(let amount, _):
-    return amount.requiresAtLeastOne
-      ? _requiredAtomImpl(&list)
-      : .some(nil)
-
-  // Extended behavior isn't known, so we return `false` for safety.
-  case .consumer, .matcher, .characterPredicate, .absentFunction:
-    return .some(nil)
-  }
-}
-
-internal func requiredFirstAtom(_ list: inout ArraySlice<DSLTree.Node>) -> DSLTree.Atom? {
-  _requiredAtomImpl(&list) ?? nil
 }
 
 // MARK: AST wrapper types
