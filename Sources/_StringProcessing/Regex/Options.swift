@@ -33,7 +33,7 @@ extension Regex {
 
   /// Returns a regular expression that matches only ASCII characters as digits.
   ///
-  /// - Parameter useasciiOnlyDigits: A Boolean value indicating whether to
+  /// - Parameter useASCII: A Boolean value indicating whether to
   ///   match only ASCII characters as digits.
   /// - Returns: The modified regular expression.
   public func asciiOnlyDigits(_ useASCII: Bool = true) -> Regex<RegexOutput> {
@@ -43,7 +43,7 @@ extension Regex {
   /// Returns a regular expression that matches only ASCII characters as space
   /// characters.
   ///
-  /// - Parameter asciiOnlyWhitespace: A Boolean value indicating whether to
+  /// - Parameter useASCII: A Boolean value indicating whether to
   /// match only ASCII characters as space characters.
   /// - Returns: The modified regular expression.
   public func asciiOnlyWhitespace(_ useASCII: Bool = true) -> Regex<RegexOutput> {
