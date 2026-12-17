@@ -27,10 +27,22 @@ extension Compiler.ByteCodeGen {
       root.autoPossessify()
     }
     
+    builder.canOnlyMatchAtStart = canOnlyMatchAtStart(in: root)
+    
+    // The first ASCII bitset is always the bitset prefilter.
+    if optimizationsEnabled && !builder.canOnlyMatchAtStart,
+       let bitSet = root.firstBitSet(MatchingOptions())
+    {
+      _ = builder.makeAsciiBitset(bitSet, indexLimit: .max)
+    } else {
+      _ = builder.makeAsciiBitset(
+        DSLTree.CustomCharacterClass.AsciiBitset(isInverted: false),
+        indexLimit: .max)
+    }
+
     var list = root.nodes[...]
     try emitNode(&list)
 
-    builder.canOnlyMatchAtStart = canOnlyMatchAtStart(in: root)
     builder.buildAccept()
     return try builder.assemble()
   }

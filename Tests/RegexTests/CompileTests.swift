@@ -10,7 +10,7 @@
 //===----------------------------------------------------------------------===//
 
 @testable import _RegexParser
-@testable import _StringProcessing
+@testable @_spi(RegexBuilder) @_spi(RegexBenchmark) import _StringProcessing
 import TestSupport
 
 import XCTest
@@ -267,60 +267,6 @@ extension RegexTests {
     }
   }
   
-  func testCompileInitialOptions() throws {
-    func expectInitialOptions<T>(
-      _ regex: Regex<T>,
-      _ optionSequence: AST.MatchingOptionSequence,
-      file: StaticString = #filePath,
-      line: UInt = #line
-    ) throws {
-      var options = MatchingOptions()
-      options.apply(optionSequence)
-      
-      XCTAssertTrue(
-        regex.program.loweredProgram.initialOptions._equal(to: options),
-        file: file, line: line)
-    }
-    
-    func expectInitialOptions(
-      _ pattern: String,
-      _ optionSequence: AST.MatchingOptionSequence,
-      file: StaticString = #filePath,
-      line: UInt = #line
-    ) throws {
-      let regex = try Regex(pattern)
-      try expectInitialOptions(regex, optionSequence, file: file, line: line)
-    }
-
-    try expectInitialOptions(".", matchingOptions())
-    try expectInitialOptions("(?i)(?-i).", matchingOptions())
-
-    try expectInitialOptions("(?i).", matchingOptions(adding: [.caseInsensitive]))
-    try expectInitialOptions("(?i).(?-i)", matchingOptions(adding: [.caseInsensitive]))
-
-    try expectInitialOptions(
-      "(?im)(?s).",
-      matchingOptions(adding: [.caseInsensitive, .multiline, .singleLine]))
-    try expectInitialOptions(".", matchingOptions())
-    
-    // FIXME: Figure out (?X) and (?u) semantics
-    try XCTExpectFailure("Figure out (?X) and (?u) semantics") {
-      try expectInitialOptions(
-        "(?im)(?s).(?u)",
-        matchingOptions(adding: [.caseInsensitive, .multiline, .singleLine]))
-    }
-    
-    try expectInitialOptions(
-      "(?i:.)",
-      matchingOptions(adding: [.caseInsensitive]))
-    try expectInitialOptions(
-      "(?i:.)(?m:.)",
-      matchingOptions(adding: [.caseInsensitive]))
-    try expectInitialOptions(
-      "((?i:.))",
-      matchingOptions(adding: [.caseInsensitive]))
-  }
-
   func expectProgram(
     for regex: String,
     syntax: SyntaxOptions = .traditional,
@@ -416,12 +362,12 @@ extension RegexTests {
       contains: [.matchBitset, .quantify],
       doesNotContain: [.match, .consumeBy])
     expectProgram(
-      for: String(repeating: "[ab]", count: 65535) + "[cd]+",
+      for: String(repeating: "[ab]", count: 65534) + "[cd]+",
       contains: [.matchBitset, .quantify],
       doesNotContain: [.match, .consumeBy])
     // ...But not if its register index is larger than a quantify payload
     expectProgram(
-      for: String(repeating: "[ab]", count: 65536) + "[cd]+",
+      for: String(repeating: "[ab]", count: 65535) + "[cd]+",
       contains: [.matchBitset],
       doesNotContain: [.match, .consumeBy, .quantify])
 
@@ -672,5 +618,44 @@ extension RegexTests {
     // Test lookahead assertions with anchor
     try expectCanOnlyMatchAtStart("(?=^)foo", true)
     try expectCanOnlyMatchAtStart("(?!^)foo", false)
+  }
+  
+  func testMatchingAttributes() throws {
+    XCTAssert(try _compileRegex("Qx", .traditional, .graphemeCluster).isGraphemeSemantic)
+    XCTAssert(try !_compileRegex("Qx", .traditional, .unicodeScalar).isGraphemeSemantic)
+
+    XCTAssert(try _compileRegex("^Qx").canOnlyMatchAtStart)
+    XCTAssert(try !_compileRegex("Qx").canOnlyMatchAtStart)
+
+    func firstBytes(_ pattern: String) throws -> String? {
+      guard let set = try _compileRegex(pattern).firstBitSet else { return nil }
+      return String(
+        decoding: (0..<128).filter { set.matches(UInt8($0)) }.map { UInt8($0) },
+        as: UTF8.self)
+    }
+
+    // Patterns with a required ASCII start have a first-byte set.
+    XCTAssertEqual(try firstBytes("Qx"), "Q")
+    XCTAssertEqual(try firstBytes("[ab]x"), "ab")
+    XCTAssertEqual(try firstBytes("a|b"), "ab")
+    XCTAssertEqual(try firstBytes("\\d{3}"), "0123456789")
+
+    // Patterns that can match without a required ASCII start, or that can
+    // only match at the start of the subject, don't.
+    XCTAssertNil(try firstBytes(".x"))
+    XCTAssertNil(try firstBytes("a*"))
+    XCTAssertNil(try firstBytes("^Qx"))
+    XCTAssertNil(try firstBytes("[^a]x"))
+    XCTAssertNil(try firstBytes("é"))
+
+    // The matching options in effect at the start of the pattern determine the
+    // set, including options that are scoped or changed partway through.
+    XCTAssertEqual(try firstBytes("(?i)Qx"), "Qq")
+    XCTAssertEqual(try firstBytes("(?i:Q)x"), "Qq")
+    XCTAssertEqual(try firstBytes("((?i)Q)x"), "Qq")
+    XCTAssertEqual(try firstBytes("(?i)(?-i)Qx"), "Q")
+    XCTAssertEqual(try firstBytes("Q(?i)x"), "Q")
+    XCTAssertEqual(try firstBytes("(?i:x)Q"), "Xx")
+    XCTAssertEqual(try firstBytes("(?i)x?Q"), "QXqx")
   }
 }
