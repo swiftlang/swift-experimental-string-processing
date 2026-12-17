@@ -106,6 +106,7 @@ struct UndoableArray<Register: RawRepresentable, Value> where Register.RawValue 
   @inline(always)
   mutating func reset(to initialValue: Value) {
     discardLog()
+    if values.isEmpty { return }
     values.withUnsafeMutableBufferPointer { values in
       for idx in values.indices {
         values[idx] = initialValue
