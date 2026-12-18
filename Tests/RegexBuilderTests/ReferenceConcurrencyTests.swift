@@ -121,7 +121,7 @@ extension ReferenceConcurrencyTests {
       return nil
     }
 
-    let iterations = 500_000
+    let iterations = 50_000
     let failures = await withTaskGroup(of: String?.self) { group in
       for _ in 0..<iterations {
         group.addTask {

@@ -64,28 +64,48 @@ enum Executor<Output> {
     _ program: MEProgram,
     using cpu: inout Processor
   ) throws -> Regex<Output>.Match? {
-    let isGraphemeSemantic = program.initialOptions.semanticLevel == .graphemeCluster
-
+    // Use the prefilter only if it exists and the pattern isn't start-anchored.
+    var filtering = !program.canOnlyMatchAtStart && program.hasFirstBitSet
+    let filterSet = program.firstBitSet ?? .init(isInverted: false)
+    
+    // Track whether the prefilter is actually skipping anything, so we can turn it
+    // off if it isn't paying off.
+    var futileScans = 0
+    let futileScanLimit = 16
+    
     var low = cpu.searchBounds.lowerBound
     let high = cpu.searchBounds.upperBound
+    let isGraphemeSemantic = program.isGraphemeSemantic
     while true {
+      if filtering {
+        let next = cpu.input._nextPossibleMatchStart(
+          of: filterSet, low: low, high: high,
+          isGraphemeSemantic: isGraphemeSemantic)
+        if next == low {
+          futileScans += 1
+          filtering = filtering && futileScans < futileScanLimit
+        } else {
+          futileScans = 0
+          low = next
+        }
+      }
+      cpu.reset(currentPosition: low, searchBounds: cpu.searchBounds)
+      
       if let m = try Executor._run(program, &cpu) {
         return m
       }
-      // Fast-path for start-anchored regex
+      // Fast-path exit for a start-anchored regex.
       if program.canOnlyMatchAtStart {
         return nil
       }
-      if low == high { return nil }
+      
+      guard low < high else { return nil }
       if isGraphemeSemantic {
         cpu.input.formIndex(after: &low)
       } else {
         cpu.input.unicodeScalars.formIndex(after: &low)
       }
-      guard low <= high else {
-        return nil
-      }
-      cpu.reset(currentPosition: low, searchBounds: cpu.searchBounds)
+      guard low <= high else { return nil }
     }
   }
 }
@@ -132,11 +152,10 @@ extension Executor.Matches.Iterator {
       return nil
     }
 
-    switch program.initialOptions.semanticLevel {
-    case .graphemeCluster:
-      return processor.input.index(after: range.upperBound)
-    case .unicodeScalar:
-      return processor.input.unicodeScalars.index(after: range.upperBound)
+    return if program.isGraphemeSemantic {
+      processor.input.index(after: range.upperBound)
+    } else {
+      processor.input.unicodeScalars.index(after: range.upperBound)
     }
   }
 
