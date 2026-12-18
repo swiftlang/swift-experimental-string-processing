@@ -30,17 +30,42 @@ extension String {
     assert(!set.isInverted)
     let lowOffset = utf8.distance(from: utf8.startIndex, to: low)
     let highOffset = utf8.distance(from: utf8.startIndex, to: high)
-    let span = utf8Span.span.extracting(lowOffset..<highOffset)
-    let offset = if let singleByte = set._singleASCIIByte,
-        !isGraphemeSemantic || !singleByte._hasNonASCIICanonicalEquivalent
+    #if !os(watchOS)
+    let offset = _possibleMatchStartOffset(
+      of: set,
+      in: utf8Span.span.extracting(lowOffset..<highOffset),
+      low: low,
+      isGraphemeSemantic: isGraphemeSemantic)
+    #else
+    // `String.utf8Span` is unavailable on watchOS.
+    guard let offset = utf8.withContiguousStorageIfAvailable({ buffer in
+      _possibleMatchStartOffset(
+        of: set,
+        in: buffer.span.extracting(lowOffset..<highOffset),
+        low: low,
+        isGraphemeSemantic: isGraphemeSemantic)
+    }) else { return low }
+    #endif
+    return utf8.index(low, offsetBy: offset)
+  }
+
+  /// The offset within `span` of the first byte that could begin a match, or
+  /// `span.count` if there is none.
+  private func _possibleMatchStartOffset(
+    of set: DSLTree.CustomCharacterClass.AsciiBitset,
+    in span: Span<UInt8>,
+    low: Index,
+    isGraphemeSemantic: Bool
+  ) -> Int {
+    if let singleByte = set._singleASCIIByte,
+       !isGraphemeSemantic || !singleByte._hasNonASCIICanonicalEquivalent
     {
-      _firstOffset(
+      return _firstOffset(
         of: singleByte, in: span, low: low,
         isGraphemeSemantic: isGraphemeSemantic)
-    } else {
-      _nextPossibleMatchStartOffset(of: set, in: span, isGraphemeSemantic: isGraphemeSemantic)
     }
-    return utf8.index(low, offsetBy: offset)
+    return _nextPossibleMatchStartOffset(
+      of: set, in: span, isGraphemeSemantic: isGraphemeSemantic)
   }
 
   /// The offset within the buffer of the first byte that could begin a match, or
