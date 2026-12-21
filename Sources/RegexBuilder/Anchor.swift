@@ -37,35 +37,31 @@ public struct Anchor {
 
 @available(SwiftStdlib 5.7, *)
 extension Anchor: RegexComponent {
-  var baseAssertion: DSLTree.Atom.Assertion {
+  public var regex: Regex<Substring> {
+    let factory = _RegexFactory()
+    let assertion: DSLTree.Atom.Assertion
     switch kind {
     case .startOfSubject:
-      // FIXME: Inverted?
-      return .startOfSubject
+      assertion = .startOfSubject
     case .endOfSubjectBeforeNewline:
-      // FIXME: Inverted?
-      return .endOfSubjectBeforeNewline
+      assertion = .endOfSubjectBeforeNewline
     case .endOfSubject:
-      // FIXME: Inverted?
-      return .endOfSubject
+      assertion = .endOfSubject
     case .firstMatchingPositionInSubject:
-      // FIXME: Inverted?
-      return .firstMatchingPositionInSubject
+      assertion = .firstMatchingPositionInSubject
     case .textSegmentBoundary:
-      return isInverted ? .notTextSegment : .textSegment
+      return factory.assertion(isInverted ? .notTextSegment : .textSegment)
     case .startOfLine:
-      // FIXME: Inverted?
-      return .startOfLine
+      assertion = .startOfLine
     case .endOfLine:
-      // FIXME: Inverted?
-      return .endOfLine
+      assertion = .endOfLine
     case .wordBoundary:
-      return isInverted ? .notWordBoundary : .wordBoundary
+      return factory.assertion(isInverted ? .notWordBoundary : .wordBoundary)
     }
-  }
-  
-  public var regex: Regex<Substring> {
-    _RegexFactory().assertion(baseAssertion)
+
+    // Only the boundary assertions have dedicated inverses.
+    let regex: Regex<Substring> = factory.assertion(assertion)
+    return isInverted ? factory.negativeLookaheadNonCapturing(regex) : regex
   }
 }
 
