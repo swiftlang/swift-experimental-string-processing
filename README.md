@@ -27,15 +27,15 @@ For example, in a `Package.swift` file's target declaration:
 
 ## Integration with Swift
 
-`_RegexParser` and `_StringProcessing` are specially integrated modules that are built as part of [apple/swift](https://github.com/apple/swift).
+The Swift toolchain builds three modules from this package. The [runtime build](https://github.com/swiftlang/swift/tree/main/Runtimes/Supplemental/StringProcessing) uses the following sources:
 
-Specifically, `_RegexParser` contains the parser for regular expression literals and is built both as part of the compiler and as a core library. `_CUnicode` and `_StringProcessing` are built together as a core library named `_StringProcessing`.
+| Module | Role |
+| --- | --- |
+| `_RegexParser` | Parses regular expressions, including regex literals in the Swift compiler. |
+| `_StringProcessing` | Implements regex matching and compiles the Unicode C sources directly into the library. |
+| `RegexBuilder` | Provides the result builder and components for constructing regular expressions in Swift. |
 
-| Module              | Swift toolchain component                                                            |
-| ------------------- | ------------------------------------------------------------------------------------ |
-| `_RegexParser`      | `SwiftCompilerSources/Sources/_RegexParser` and `stdlib/public/_RegexParser` |
-| `_CUnicode`         | `stdlib/public/_StringProcessing`                                                    |
-| `_StringProcessing` | `stdlib/public/_StringProcessing`                                                    |
+Swift Package Manager builds the Unicode C sources as a separate `_CUnicode` target. The toolchain does not ship a separate module for that target.
 
 ### Branching scheme
 
