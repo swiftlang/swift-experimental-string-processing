@@ -248,7 +248,13 @@ extension DSLList {
       if case .changeMatchingOptions(let seq) = kind.ast {
         options.apply(seq)
       }
-      return autoPossessifyNextQuantification(&position, options: &options)
+      let candidate = autoPossessifyNextQuantification(&position, options: &options)
+      // An atomic group commits before the next component runs. Making a
+      // trailing reluctant quantifier possessive can change that first match.
+      if case .atomicNonCapturing = kind.ast {
+        return nil
+      }
+      return candidate
 
     case .capture:
       position += 1
