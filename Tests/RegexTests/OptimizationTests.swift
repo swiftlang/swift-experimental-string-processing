@@ -101,6 +101,12 @@ import Testing
       (#"a+b\d+c"#, 2, 2),
       (#"x*a+b"#, 2, 2),
       (#"\w+\s\d+a"#, 2, 2),
+      // The outer b can't make a*? possessive across an atomic group.
+      (#"(?>x?a*?)b"#, 0, 2),
+      (#"(?>a*?)b"#, 0, 1),
+      (#"(?:x?a*?)b"#, 1, 2),
+      // A required a still lets us optimize x? within the group.
+      (#"(?>x?a+?)b"#, 1, 2),
       // `\s?` is excluded by the following `b`, but `b{1,3}` isn't
       // possessifiable, because `\s?` is allowed to match nothing.
       (#"(b{1,3}\s?)b"#, 1, 2),

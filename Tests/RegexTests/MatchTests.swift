@@ -2075,6 +2075,13 @@ extension RegexTests {
       #"(?:(?>a)|.b)c"#, input: "123abcacxyz", match: "abc")
 
     // Quantifier behavior inside atomic groups
+
+    // A reluctant quantifier can leave the atomic group empty. The final
+    // 'b' can't backtrack into the group to make it consume the 'a'.
+    firstMatchTest(#"(?>x?a*?)b"#, input: "ab", match: "b")
+    firstMatchTest(#"(?>a*?)b"#, input: "ab", match: "b")
+    firstMatchTest(#"^(?>x?a*?)b"#, input: "ab", match: nil)
+    firstMatchTest(#"(?:x?a*?)b"#, input: "ab", match: "ab")
     
     // (?:a+?) matches as few 'a's as possible, after matching the first
     // (?>a+?) always matches exactly one 'a'
