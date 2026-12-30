@@ -690,7 +690,10 @@ fileprivate extension Compiler.ByteCodeGen {
       switch atom {
       case .char(let c):
         if options.isCaseInsensitive && c.isCased {
-          // Cased character with case-insensitive matching; match only as an ASCII bitset
+          // The Kelvin sign lowercases to "k" but cannot be represented by
+          // an ASCII bitset. Use the same matcher as an unquantified literal.
+          guard c != "k" && c != "K" else { return false }
+
           guard let bitset = DSLTree.CustomCharacterClass(members: [.atom(atom)]).asAsciiBitset(options) else {
             return false
           }
