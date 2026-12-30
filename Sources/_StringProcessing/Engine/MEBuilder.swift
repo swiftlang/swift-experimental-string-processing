@@ -207,23 +207,52 @@ extension MEProgram.Builder {
     instructions.append(.init(.matchScalar, .init(scalar: s, caseInsensitive: false, boundaryCheck: boundaryCheck)))
   }
   
+  /// Match either `s` or `other` as a single scalar, such as an ASCII scalar
+  /// and its non-ASCII canonical equivalent, or a pair of ASCII letters that
+  /// differ only by case.
+  mutating func buildMatchScalarEither(
+    _ s: Unicode.Scalar,
+    orScalar other: Unicode.Scalar,
+    boundaryCheck: Bool
+  ) {
+    instructions.append(.init(
+      .matchScalarEither,
+      .init(scalar: s, orScalar: other, boundaryCheck: boundaryCheck)))
+  }
+
   mutating func buildMatchScalarCaseInsensitive(_ s: Unicode.Scalar, boundaryCheck: Bool) {
     instructions.append(.init(.matchScalar, .init(scalar: s, caseInsensitive: true, boundaryCheck: boundaryCheck)))
   }
 
-
+  /// Adds an instruction matching an ASCII bitset, returning `false` without
+  /// emitting anything if the bitset can't be stored in a new register.
   mutating func buildMatchAsciiBitset(
     _ b: DSLTree.CustomCharacterClass.AsciiBitset
-  ) {
+  ) -> Bool {
+    guard let bitset = makeAsciiBitset(
+      b, indexLimit: Instruction.Payload.splitValueUpperBound
+    ) else {
+      return false
+    }
     instructions.append(.init(
-      .matchBitset, .init(bitset: makeAsciiBitset(b), isScalar: false)))
+      .matchBitset, .init(bitset: bitset, isScalar: false)))
+    return true
   }
 
+  /// Adds an instruction matching an ASCII bitset by scalar, returning
+  /// `false` without emitting anything if the bitset can't be stored in a new
+  /// register.
   mutating func buildScalarMatchAsciiBitset(
     _ b: DSLTree.CustomCharacterClass.AsciiBitset
-  ) {
+  ) -> Bool {
+    guard let bitset = makeAsciiBitset(
+      b, indexLimit: Instruction.Payload.splitValueUpperBound
+    ) else {
+      return false
+    }
     instructions.append(.init(
-      .matchBitset, .init(bitset: makeAsciiBitset(b), isScalar: true)))
+      .matchBitset, .init(bitset: bitset, isScalar: true)))
+    return true
   }
   
   mutating func buildMatchBuiltin(model: _CharacterClassModel) {
@@ -262,10 +291,14 @@ extension MEProgram.Builder {
     _ minTrips: Int,
     _ maxExtraTrips: Int?,
     isScalarSemantics: Bool
-  ) {
+  ) -> Bool {
+    guard let bitsetRegister = makeAsciiBitset(bitset, indexLimit: Int(QuantifyPayload.quantifyPayloadMask) &+ 1) else {
+      return false
+    }
     instructions.append(.init(
       .quantify,
-      .init(quantify: .init(bitset: makeAsciiBitset(bitset), kind, minTrips, maxExtraTrips, isScalarSemantics: isScalarSemantics))))
+      .init(quantify: .init(bitset: bitsetRegister, kind, minTrips, maxExtraTrips, isScalarSemantics: isScalarSemantics))))
+    return true
   }
 
   mutating func buildQuantify(
@@ -575,8 +608,10 @@ extension MEProgram.Builder {
   // registers without monotonicity required
 
   mutating func makeAsciiBitset(
-    _ b: DSLTree.CustomCharacterClass.AsciiBitset
-  ) -> AsciiBitsetRegister {
+    _ b: DSLTree.CustomCharacterClass.AsciiBitset,
+    indexLimit: Int
+  ) -> AsciiBitsetRegister? {
+    guard asciiBitsets.count < indexLimit else { return nil }
     defer { asciiBitsets.append(b) }
     return AsciiBitsetRegister(asciiBitsets.count)
   }
