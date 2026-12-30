@@ -605,17 +605,12 @@ fileprivate extension Compiler.ByteCodeGen {
       startPosition = nil
     }
     try emitNode(&list)
-    if emitPositionChecking {
-      // in all quantifier cases, no matter what minTrips or maxExtraTrips is,
-      // if we have a successful non-advancing match, branch to exit because it
-      // can match an arbitrary number of times
-      builder.buildCondBranch(to: exit, ifSamePositionAs: startPosition!)
-    }
-
-    if minTrips <= 1 {
-      // fallthrough
-    } else {
+    if minTrips > 1 {
+      // An empty match still counts towards the minimum. Only check for
+      // progress once the mandatory iterations have finished.
       builder.buildBranch(to: minTripsControl)
+    } else if let startPosition {
+      builder.buildCondBranch(to: exit, ifSamePositionAs: startPosition)
     }
 
     // exit-policy:
@@ -626,6 +621,9 @@ fileprivate extension Compiler.ByteCodeGen {
     //     split(to: loop, saving: exit)>
     //   <reluctant: save(restoringAt: loop)
     builder.label(exitPolicy)
+    if minTrips > 1, let startPosition {
+      builder.buildCondBranch(to: exit, ifSamePositionAs: startPosition)
+    }
     switch maxExtraTrips {
     case nil: break
     case 0:   builder.buildBranch(to: exit)
