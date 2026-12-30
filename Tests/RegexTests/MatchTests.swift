@@ -821,6 +821,18 @@ extension RegexTests {
     // TODO: After captures, easier to test these
   }
 
+  func testCaseInsensitiveQuantifiedKelvinSign() throws {
+    for level in [RegexSemanticLevel.unicodeScalar, .graphemeCluster] {
+      for pattern in ["k", "K", "k+", "K{2}"] {
+        let regex = try Regex(pattern).matchingSemantics(level).ignoresCase()
+        let input = pattern == "K{2}" ? "k\u{212A}" : "\u{212A}"
+        XCTAssertNotNil(try regex.wholeMatch(in: input), pattern)
+      }
+      let sensitive = try Regex("k+").matchingSemantics(level)
+      XCTAssertNil(try sensitive.wholeMatch(in: "\u{212A}"))
+    }
+  }
+
   func testQuantificationScalarSemantics() {
     // TODO: We want more thorough testing here, including "a{n,m}", "a?", etc.
 
