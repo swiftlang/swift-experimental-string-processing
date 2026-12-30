@@ -48,6 +48,9 @@ fileprivate extension Compiler.ByteCodeGen {
   ///
   /// In particular, non-required groups and option-setting groups are
   /// inconclusive about where they can match.
+  ///
+  /// Unlike other list walkers, this method shortcuts on a `false` result, so
+  /// the list can be left at any point in the tree after calling.
   private mutating func _canOnlyMatchAtStartImpl(
     _ list: inout ArraySlice<DSLTree.Node>
   ) -> Bool? {
@@ -96,7 +99,7 @@ fileprivate extension Compiler.ByteCodeGen {
       // in the concatenation.
       while i < count {
         i += 1
-        try? skipNode(&list, preservingCaptures: false)
+        list.dropFirstSubtree()
       }
       return found
 
@@ -104,7 +107,7 @@ fileprivate extension Compiler.ByteCodeGen {
     case .nonCapturingGroup(let kind):
       // Don't let a negative lookahead affect this - need to continue to next sibling
       if kind.isNegativeLookahead {
-        try? skipNode(&list, preservingCaptures: false)
+        list.dropFirstSubtree()
         return nil
       }
       options.beginScope()
@@ -126,7 +129,7 @@ fileprivate extension Compiler.ByteCodeGen {
       if amount.requiresAtLeastOne {
         return _canOnlyMatchAtStartImpl(&list)
       } else {
-        try? skipNode(&list, preservingCaptures: false)
+        list.dropFirstSubtree()
         return nil
       }
 
@@ -351,9 +354,18 @@ fileprivate extension Compiler.ByteCodeGen {
     }
   }
 
+  /// Returns whether the node at `position` is guaranteed to consume input,
+  /// leaving `position` just past that node's entire subtree, so that a caller
+  /// walking a list of nodes reads the next sibling.
+  ///
+  /// Some of the cases below stop looking at children as soon as the answer is
+  /// known, and others don't look at them at all, so the end of the subtree is
+  /// found up front rather than left to the traversal to reach.
   func _guaranteesForwardProgressImpl(_ list: ArraySlice<DSLTree.Node>, position: inout Int) -> Bool {
     guard position < list.endIndex else { return false }
     let node = list[position]
+    let endOfSubtree = list.indexAfterNode(at: position)
+    defer { position = endOfSubtree }
     position += 1
     switch node {
     case .orderedChoice(let count):
@@ -369,8 +381,6 @@ fileprivate extension Compiler.ByteCodeGen {
     case .nonCapturingGroup(let kind):
       switch kind.ast {
       case .lookahead, .negativeLookahead, .lookbehind, .negativeLookbehind:
-        list.skipNode(&position)
-        position += 1
         return false
       default:
         return _guaranteesForwardProgressImpl(list, position: &position)
@@ -396,8 +406,6 @@ fileprivate extension Compiler.ByteCodeGen {
       if let atLeast, atLeast > 0 {
         return _guaranteesForwardProgressImpl(list, position: &position)
       } else {
-        list.skipNode(&position)
-        position += 1
         return false
       }
     case .limitCaptureNesting, .ignoreCapturesInTypedOutput:
@@ -424,11 +432,12 @@ fileprivate extension Compiler.ByteCodeGen {
     }
     switch (low, high) {
     case (_, 0):
-      try skipNode(&list)
+      try emitSkippedNode(&list)
       return
     case let (n, m?) where n > m:
       // TODO: Should error out earlier, maybe DSL and parser
       // has validation logic?
+      try emitSkippedNode(&list)
       return
 
     case let (n, m) where m == nil || n <= m!:
@@ -674,7 +683,8 @@ fileprivate extension Compiler.ByteCodeGen {
       guard let bitset = ccc.asAsciiBitset(options) else {
         return false
       }
-      builder.buildQuantify(bitset: bitset, kind, minTrips, maxExtraTrips, isScalarSemantics: isScalarSemantics)
+      guard builder.buildQuantify(bitset: bitset, kind, minTrips, maxExtraTrips, isScalarSemantics: isScalarSemantics)
+      else { return false }
 
     case .atom(let atom):
       switch atom {
@@ -684,10 +694,14 @@ fileprivate extension Compiler.ByteCodeGen {
           guard let bitset = DSLTree.CustomCharacterClass(members: [.atom(atom)]).asAsciiBitset(options) else {
             return false
           }
-          builder.buildQuantify(bitset: bitset, kind, minTrips, maxExtraTrips, isScalarSemantics: isScalarSemantics)
+          guard builder.buildQuantify(bitset: bitset, kind, minTrips, maxExtraTrips, isScalarSemantics: isScalarSemantics)
+          else { return false }
         } else {
           // Uncased character OR case-sensitive matching; match as a single scalar ascii value character
-          guard let val = c._singleScalarAsciiValue else {
+          guard let val = c._singleScalarAsciiValue,
+                !options.usesCanonicalEquivalence
+                  || !val._hasNonASCIICanonicalEquivalent
+          else {
             return false
           }
           builder.buildQuantify(asciiChar: val, kind, minTrips, maxExtraTrips, isScalarSemantics: isScalarSemantics)
@@ -846,46 +860,36 @@ fileprivate extension Compiler.ByteCodeGen {
 // MARK: Skip node
 
 extension Compiler.ByteCodeGen {
-  mutating func skipNode(
-    _ list: inout ArraySlice<DSLTree.Node>,
-    preservingCaptures: Bool = true
+  /// Consumes the first node of `list` and its entire subtree without
+  /// emitting code for it, while still allocating its captures and emitting
+  /// their empty begin/end instructions.
+  mutating func emitSkippedNode(
+    _ list: inout ArraySlice<DSLTree.Node>
   ) throws {
     guard let node = list.popFirst() else { return }
     switch node {
     case let .orderedChoice(n):
       for _ in 0..<n {
-        try skipNode(&list, preservingCaptures: preservingCaptures)
+        try emitSkippedNode(&list)
       }
 
     case let .concatenation(n):
       for _ in 0..<n {
-        try skipNode(&list, preservingCaptures: preservingCaptures)
+        try emitSkippedNode(&list)
       }
 
     case let .capture(name, refId, _):
       options.beginScope()
       defer { options.endScope() }
 
-      if preservingCaptures {
-        let cap = builder.makeCapture(id: refId, name: name)
-        builder.buildBeginCapture(cap)
-        try skipNode(&list, preservingCaptures: preservingCaptures)
-        builder.buildEndCapture(cap)
-      } else {
-        try skipNode(&list, preservingCaptures: preservingCaptures)
-      }
-      
-    case .nonCapturingGroup:
-      try skipNode(&list, preservingCaptures: preservingCaptures)
+      let cap = builder.makeCapture(id: refId, name: name)
+      builder.buildBeginCapture(cap)
+      try emitSkippedNode(&list)
+      builder.buildEndCapture(cap)
 
-    case .ignoreCapturesInTypedOutput:
-      try skipNode(&list, preservingCaptures: preservingCaptures)
-      
-    case .limitCaptureNesting:
-      try skipNode(&list, preservingCaptures: preservingCaptures)
-
-    case .quantification:
-      try skipNode(&list, preservingCaptures: preservingCaptures)
+    case .nonCapturingGroup, .ignoreCapturesInTypedOutput,
+        .limitCaptureNesting, .quantification:
+      try emitSkippedNode(&list)
 
     case .customCharacterClass, .atom, .quotedLiteral, .matcher:
       break

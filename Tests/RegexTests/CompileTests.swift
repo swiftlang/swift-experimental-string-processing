@@ -37,6 +37,8 @@ enum DecodedInstr {
   case matchScalarCaseInsensitiveUnchecked
   case matchScalarCaseInsensitive
   case matchScalarUnchecked
+  case matchScalarEither
+  case matchScalarEitherUnchecked
   case matchBitsetScalar
   case matchAnyNonNewline
   case matchBitset
@@ -98,6 +100,9 @@ extension DecodedInstr {
       } else {
         return .match
       }
+    case .matchScalarEither:
+      let (_, _, boundaryCheck) = payload.scalarEitherPayload
+      return boundaryCheck ? .matchScalarEither : .matchScalarEitherUnchecked
     case .matchScalar:
       let (_, caseInsensitive, boundaryCheck) = payload.scalarPayload
       if caseInsensitive {
@@ -405,6 +410,21 @@ extension RegexTests {
       contains: [.consumeBy],
       doesNotContain: [.matchBuiltin, .matchBitset, .matchBitsetScalar])
 
+    // A bitset can be a payload in a quantify instruction...
+    expectProgram(
+      for: "[ab][ab][ab][ab][cd]+",
+      contains: [.matchBitset, .quantify],
+      doesNotContain: [.match, .consumeBy])
+    expectProgram(
+      for: String(repeating: "[ab]", count: 65535) + "[cd]+",
+      contains: [.matchBitset, .quantify],
+      doesNotContain: [.match, .consumeBy])
+    // ...But not if its register index is larger than a quantify payload
+    expectProgram(
+      for: String(repeating: "[ab]", count: 65536) + "[cd]+",
+      contains: [.matchBitset],
+      doesNotContain: [.match, .consumeBy, .quantify])
+
     // Must have new stdlib for character class ranges.
     guard ensureNewStdlib() else { return }
     
@@ -422,7 +442,7 @@ extension RegexTests {
     // all ascii quoted literal -> elide boundary checks
     expectProgram(
       for: "abcd",
-      contains: [.matchScalar, .matchScalarUnchecked],
+      contains: [.matchUTF8],
       doesNotContain: [.match, .consumeBy])
     // ascii character -> matchScalar with boundary check
     expectProgram(
@@ -438,7 +458,7 @@ extension RegexTests {
     expectProgram(
       for: "abcd",
       semanticLevel: .unicodeScalar,
-      contains: [.matchScalarUnchecked],
+      contains: [.matchUTF8],
       doesNotContain: [.match, .consumeBy, .matchScalar])
     expectProgram(
       for: "a",
@@ -472,12 +492,41 @@ extension RegexTests {
       doesNotContain: [.matchUTF8, .consumeBy])
   }
   
+  func testCanonicalEquivalentASCIICompilation() {
+    for literal in [";", "K", "`"] {
+      expectProgram(
+        for: literal,
+        semanticLevel: .graphemeCluster,
+        contains: [.matchScalarEither],
+        doesNotContain: [
+          .match, .matchUTF8, .matchScalar, .matchScalarUnchecked,
+        ])
+      expectProgram(
+        for: literal,
+        semanticLevel: .unicodeScalar,
+        contains: [.matchScalarUnchecked],
+        doesNotContain: [.match, .matchScalarEither, .matchScalarEitherUnchecked])
+      // Long literals are split around the K`; characters under grapheme semantics
+      expectProgram(
+        for: "abcdef\(literal)ghijkl",
+        semanticLevel: .graphemeCluster,
+        contains: [.matchUTF8, .matchScalarEither],
+        doesNotContain: [.match])
+      // Under scalar semantics the whole literal compares bytewise
+      expectProgram(
+        for: "abcdef\(literal)ghijkl",
+        semanticLevel: .unicodeScalar,
+        contains: [.matchUTF8],
+        doesNotContain: [.match, .matchScalarEither])
+    }
+  }
+
   func testCaseInsensitivityCompilation() {
     // quoted literal is all ascii -> match scalar case insensitive and skip
     // boundary checks
     expectProgram(
       for: "(?i)abcd",
-      contains: [.matchScalarCaseInsensitiveUnchecked, .matchScalarCaseInsensitive],
+      contains: [.matchScalarCaseInsensitive, .matchScalarCaseInsensitiveUnchecked],
       doesNotContain: [.match, .matchCaseInsensitive, .matchScalar, .matchScalarUnchecked])
     // quoted literal is all non-cased ascii -> emit match scalar instructions
     expectProgram(
@@ -493,9 +542,16 @@ extension RegexTests {
       contains: [.matchCaseInsensitive, .matchScalarCaseInsensitive],
       doesNotContain: [.matchScalarCaseInsensitiveUnchecked, .match, .matchScalar])
     // same as before but contains ascii non cased characters -> emit matchScalar for them
+    // ";" is special: U+037E GREEK QUESTION MARK is canonically equivalent to
+    // it, so under grapheme semantics it compiles to `matchScalarEither`, which
+    // accepts either scalar, rather than a plain `matchScalar`. See
+    // UInt8._nonASCIICanonicalEquivalent.
     expectProgram(
       for: "(?i)abcd\u{301};.'!",
-      contains: [.matchCaseInsensitive, .matchScalarCaseInsensitive, .matchScalar],
+      contains: [
+        .matchCaseInsensitive, .matchScalarCaseInsensitive, .matchScalar,
+        .matchScalarEither,
+      ],
       doesNotContain: [.matchScalarCaseInsensitiveUnchecked, .match])
     // contains non-ascii non-cased characters -> emit match
     expectProgram(
@@ -556,6 +612,24 @@ extension RegexTests {
     // Inner node is a quantification that guarantees forward progress
     expectProgram(for: #"(a+)*"#, doesNotContain: [.moveCurrentPosition, .condBranchSamePosition])
     expectProgram(for: #"(a{1,})*"#, doesNotContain: [.moveCurrentPosition, .condBranchSamePosition])
+
+    // An empty alternative next to one that is a concatenation of more than
+    // one node. Deciding the concatenation takes only its first child, so the
+    // walk has to skip the rest of it to find the empty alternative.
+    // https://github.com/swiftlang/swift-experimental-string-processing/issues/897
+    expectProgram(for: #"(?:.c|)*"#, contains: [.moveCurrentPosition, .condBranchSamePosition])
+    expectProgram(for: #"(?:\sA|)*?"#, contains: [.moveCurrentPosition, .condBranchSamePosition])
+    expectProgram(for: #"(?:[ab]c|)*"#, contains: [.moveCurrentPosition, .condBranchSamePosition])
+    // https://github.com/swiftlang/swift-experimental-string-processing/issues/894
+    expectProgram(for: #"(?:.b|)+"#, contains: [.moveCurrentPosition, .condBranchSamePosition])
+    // Every alternative progresses, so no check is needed even though one of
+    // them is a concatenation.
+    expectProgram(for: #"(?:.c|b)*"#, doesNotContain: [.moveCurrentPosition, .condBranchSamePosition])
+    expectProgram(for: #"(?:.c|b|[de]f)*"#, doesNotContain: [.moveCurrentPosition, .condBranchSamePosition])
+    // A concatenation progresses as soon as one of its children does, wherever
+    // in the concatenation that child is.
+    expectProgram(for: #"(?:(?=a)\b.)*"#, doesNotContain: [.moveCurrentPosition, .condBranchSamePosition])
+    expectProgram(for: #"(?:(?=a)\b(?:))*"#, contains: [.moveCurrentPosition, .condBranchSamePosition])
   }
   
   func testCanOnlyMatchAtStart() throws {

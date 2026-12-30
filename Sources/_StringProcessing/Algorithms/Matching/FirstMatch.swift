@@ -15,7 +15,7 @@
 
 extension BidirectionalCollection where SubSequence == Substring {
   /// Returns the first match of the specified regex within the collection.
-  /// - Parameter regex: The regex to search for.
+  /// - Parameter r: The regex to search for.
   /// - Returns: The first match of `regex` in the collection, or `nil` if
   /// there isn't a match.
   @available(SwiftStdlib 5.7, *)

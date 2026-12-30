@@ -29,7 +29,7 @@ extension BidirectionalCollection where SubSequence == Substring {
 
   // FIXME: Return `some Collection<Regex<R.Output>.Match> for SE-0346
   /// Returns a collection containing all matches of the specified regex.
-  /// - Parameter regex: The regex to search for.
+  /// - Parameter r: The regex to search for.
   /// - Returns: A collection of matches of `regex`.
   @available(SwiftStdlib 5.7, *)
   public func matches<Output>(

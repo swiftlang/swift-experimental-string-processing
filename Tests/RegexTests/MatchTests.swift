@@ -748,6 +748,28 @@ extension RegexTests {
       "a+(?:(?i)A)",
       ("aaaaA", "aaaaA"),
       ("aaaaa", "aaaaa"))
+    // - a quantification that can match nothing must not be mistaken for the
+    //   atom that follows the quantification being tested (issue #898)
+    firstMatchTests(
+      #"(?i)(?:a*\+*)A{2}"#,
+      ("aA", "aA"))
+    firstMatchTests(
+      #"(?i)(a*\+*)A{2}"#,
+      ("aA", "aA"))
+    firstMatchTests(
+      #"(b{1,3}\s?)b"#,
+      ("bb", "bb"))
+    firstMatchTests(
+      #"(?:a+a?|a*|\+.\+)[ab]*."#,
+      ("a", "a"))
+    // - a component with no determinable required first atom rules out
+    //   possessifying an earlier quantification, at any nesting level
+    firstMatchTests(
+      "(?:a*[ab])b",
+      ("aab", "aab"))
+    firstMatchTests(
+      "(?:(?:a*[ab])x?)b",
+      ("aab", "aab"))
 
     // XFAIL'd possessive tests
     firstMatchTests(
@@ -952,6 +974,158 @@ extension RegexTests {
     firstMatchTest(
       #"(?S)\v"#, input: "\r\n", match: "\r", semanticLevel: .unicodeScalar)
 
+    // \w in scalar semantics matches the scalars documented in
+    // UnicodeForStringProcessing.md: Alphabetic, decimal digits, Join_Control,
+    // and the Mark and Connector_Punctuation general categories.
+    matchTest(
+      #"\w"#,
+      ("a", true),
+      ("1", true),
+      ("_", true),
+      ("\u{663}", true),   // ARABIC-INDIC DIGIT THREE (Nd)
+      ("\u{301}", true),   // COMBINING ACUTE ACCENT (Mn)
+      ("\u{903}", true),   // DEVANAGARI SIGN VISARGA (Mc)
+      ("\u{20DD}", true),  // COMBINING ENCLOSING CIRCLE (Me)
+      ("\u{200C}", true),  // ZERO WIDTH NON-JOINER (Join_Control)
+      ("\u{200D}", true),  // ZERO WIDTH JOINER (Join_Control)
+      ("\u{203F}", true),  // UNDERTIE (Pc)
+      (" ", false),
+      ("-", false),
+      ("\u{B2}", false),   // SUPERSCRIPT TWO (numericType .digit, not .decimal)
+      ("\u{BD}", false),   // VULGAR FRACTION ONE HALF (numericType .numeric)
+      semanticLevel: .unicodeScalar)
+
+    // In grapheme-cluster semantics, `\w` matches a character that begins with
+    // a word scalar, and `\d` matches a character that is a single decimal
+    // digit scalar.
+    matchTest(
+      #"\w"#,
+      ("a", true),
+      ("_", true),
+      ("\u{663}", true),
+      ("a\u{301}", true),
+      ("_\u{301}", true),  // a combining mark doesn't change the leading scalar
+      ("\u{301}", true),   // a lone mark (Mn)
+      ("\u{200D}", true),  // Join_Control
+      ("\u{203F}", true),  // Pc
+      (" ", false),
+      ("-", false),
+      ("\u{B2}", false),
+      ("\u{BD}", false),
+      semanticLevel: .graphemeCluster)
+    matchTest(
+      #"\W"#,
+      ("_\u{301}", false),
+      ("\u{B2}", true),
+      ("-", true),
+      semanticLevel: .graphemeCluster)
+    matchTest(
+      #"\d"#,
+      ("1", true),
+      ("\u{663}", true),
+      ("1\u{301}", false),   // not a single scalar
+      ("\u{B2}", false),
+      ("\u{BD}", false),
+      ("\u{2167}", false),
+      ("a", false),
+      semanticLevel: .graphemeCluster)
+    matchTest(
+      #"\D"#,
+      ("1\u{301}", true),
+      ("\u{2167}", true),
+      ("1", false),
+      semanticLevel: .graphemeCluster)
+
+    // `\p{word}` and `[:word:]` use the same definition as `\w` in scalar
+    // semantics, in both semantic levels.
+    for level in [RegexSemanticLevel.graphemeCluster, .unicodeScalar] {
+      for pattern in [#"\w"#, #"\p{word}"#, #"[[:word:]]"#, #"\p{Word}"#] {
+        if pattern == #"\w"# && level == .graphemeCluster { continue }
+        matchTest(
+          pattern,
+          ("a", true),
+          ("1", true),
+          ("_", true),
+          ("\u{663}", true),   // Nd
+          ("\u{301}", true),   // Mn
+          ("\u{203F}", true),  // Pc
+          ("\u{200D}", true),  // Join_Control
+          (" ", false),
+          ("-", false),
+          ("\u{2013}", false), // EN DASH
+          ("\u{2014}", false), // EM DASH
+          ("\u{B2}", false),   // not a decimal digit
+          semanticLevel: level)
+      }
+    }
+
+    // `[:alnum:]` is alpha or a decimal digit.
+    for level in [RegexSemanticLevel.graphemeCluster, .unicodeScalar] {
+      for pattern in [#"\p{alnum}"#, #"[[:alnum:]]"#] {
+        matchTest(
+          pattern,
+          ("a", true),
+          ("1", true),
+          ("\u{663}", true),   // ARABIC-INDIC DIGIT THREE (Nd)
+          ("\u{2167}", true),  // ROMAN NUMERAL EIGHT (Alphabetic)
+          ("_", false),
+          ("-", false),
+          (" ", false),
+          ("\u{301}", false),  // marks are not alphanumeric
+          ("\u{B2}", false),   // SUPERSCRIPT TWO
+          ("\u{BD}", false),   // VULGAR FRACTION ONE HALF
+          semanticLevel: level)
+      }
+    }
+
+    // \d in scalar semantics matches decimal digits only, so digits are always
+    // a subset of word characters.
+    matchTest(
+      #"\d"#,
+      ("1", true),
+      ("\u{663}", true),   // ARABIC-INDIC DIGIT THREE (Nd)
+      ("\u{FF11}", true),  // FULLWIDTH DIGIT ONE (Nd)
+      ("a", false),
+      ("\u{B2}", false),   // SUPERSCRIPT TWO (numericType .digit)
+      ("\u{BD}", false),   // VULGAR FRACTION ONE HALF (numericType .numeric)
+      ("\u{2167}", false), // ROMAN NUMERAL EIGHT (Nl)
+      semanticLevel: .unicodeScalar)
+    matchTest(
+      #"\D"#,
+      ("1", false),
+      ("\u{B2}", true),
+      ("\u{2167}", true),
+      ("a", true),
+      semanticLevel: .unicodeScalar)
+    matchTest(
+      #"\W"#,
+      ("a", false),
+      ("\u{301}", false),
+      ("\u{200D}", false),
+      ("\u{203F}", false),
+      ("\u{B2}", true),
+      ("-", true),
+      semanticLevel: .unicodeScalar)
+
+    // Simple word boundaries must agree with `\w` on digits and underscore.
+    for level in [RegexSemanticLevel.graphemeCluster, .unicodeScalar] {
+      func firstMatch(_ pattern: String, _ input: String) throws -> Substring? {
+        try Regex(pattern)
+          .wordBoundaryKind(.simple)
+          .matchingSemantics(level)
+          .firstMatch(in: input)?.0
+      }
+      XCTAssertNil(try firstMatch(#"a\b"#, "a1"))
+      XCTAssertNil(try firstMatch(#"a\b"#, "a_"))
+      XCTAssertNil(try firstMatch(#"a\b"#, "a_\u{301}"))
+      XCTAssertNil(try firstMatch(#"a\b"#, "a\u{301}"))
+      XCTAssertEqual(try firstMatch(#"1\b"#, "a1 "), "1")
+      XCTAssertEqual(try firstMatch(#"\b1"#, " 1"), "1")
+      // Non-ASCII digits are word characters, unless `\w` is ASCII-only.
+      XCTAssertNil(try firstMatch(#"a\b"#, "a\u{663}"))
+      XCTAssertEqual(try firstMatch(#"(?W)a\b"#, "a\u{663}"), "a")
+    }
+
     matchTest(
       #"[a]\u0301"#,
       ("a\u{301}", false),
@@ -1139,7 +1313,6 @@ extension RegexTests {
       ("i", "i"),
       ("j", "j")
     )
-
 
     // These can't compile in grapheme semantic mode, but make sure they work in
     // scalar semantic mode.
@@ -1370,7 +1543,7 @@ extension RegexTests {
 
     firstMatchTest(#"[12]"#, input: "1️⃣", match: nil)
     firstMatchTest(#"[1-2]"#, input: "1️⃣", match: nil)
-    firstMatchTest(#"[\d]"#, input: "1️⃣", match: "1️⃣")
+    firstMatchTest(#"[\d]"#, input: "1️⃣", match: nil)
     firstMatchTest(#"(?P)[\d]"#, input: "1️⃣", match: nil)
     firstMatchTest("[0-2&&1-3]", input: "1️⃣", match: nil)
     firstMatchTest("[1-2e\u{301}]", input: "1️⃣", match: nil)
@@ -2377,14 +2550,16 @@ extension RegexTests {
     matchTest(
       #"\d+"#,
       ("123", true),
-      ("¹೨¾", true))
+      ("೧೨೩", true))
     matchTest(
       #"(?D)\d+"#,
       ("123", true),
+      ("೧೨೩", false),
       ("¹೨¾", false))
     matchTest(
       #"(?P)\d+"#,
       ("123", true),
+      ("೧೨೩", false),
       ("¹೨¾", false))
 
     // 'W' ASCII-only word characters (and word boundaries)
@@ -2655,9 +2830,8 @@ extension RegexTests {
     
     // \d
     firstMatchTest(#"\d"#, input: "5", match: "5")
-    // FIXME: \d shouldn't match a digit composed with a non-digit character
-    firstMatchTest(#"\d"#, input: "5\u{305}", match: nil,
-              xfail: true)
+    // \d doesn't match a digit composed with a non-digit character
+    firstMatchTest(#"\d"#, input: "5\u{305}", match: nil)
     // \p{Number}
     firstMatchTest(#"\p{Number}"#, input: "5", match: "5")
     // FIXME: \p{Number} shouldn't match a number composed with a non-number character
@@ -2946,6 +3120,32 @@ extension RegexTests {
     expectCompletion(regex: #"(?:(?=\d)\w*)*"#, in: "a")
     expectCompletion(regex: #"(?:(?!b)\d*)*"#, in: "a")
     expectCompletion(regex: #"(?:(?!\d)[0-9]*)*"#, in: "a")
+
+    // An empty alternative next to one that is a concatenation of more than
+    // one node.
+    // https://github.com/swiftlang/swift-experimental-string-processing/issues/897
+    expectCompletion(regex: #"(?:.c|)*x"#, in: "b")
+    expectCompletion(regex: #"(?:\sA|)*?x"#, in: "b")
+    expectCompletion(regex: #"(?:[ab]c|)*x"#, in: "b")
+    // https://github.com/swiftlang/swift-experimental-string-processing/issues/894
+    expectCompletion(regex: #"(?:.b|)+."#, in: "a")
+  }
+
+  func testEmptyAlternativeInQuantification() {
+    // https://github.com/swiftlang/swift-experimental-string-processing/issues/897
+    firstMatchTests(
+      #"(?:.c|)*x"#,
+      ("b", nil), ("x", "x"), ("bcx", "bcx"), ("acbcx", "acbcx"))
+    firstMatchTests(
+      #"(?:\sA|)*?x"#,
+      ("b", nil), ("x", "x"), (" Ax", " Ax"))
+    firstMatchTests(
+      #"(?:[ab]c|)*x"#,
+      ("b", nil), ("acbcx", "acbcx"))
+    // https://github.com/swiftlang/swift-experimental-string-processing/issues/894
+    firstMatchTests(
+      #"(?:.b|)+."#,
+      ("a", "a"), ("ab", "a"), ("abb", "abb"))
   }
 
   func testQuantifyOptimization() throws {
@@ -3086,5 +3286,54 @@ extension RegexTests {
     let regex = #/(?i)tests?/#
     XCTAssertNotNil("testS".wholeMatch(of: regex))
     XCTAssertNotNil("tesTs".wholeMatch(of: regex))
+  }
+
+  func testLiteralAtSubCharacterEnd() throws {
+    let cafe = "cafe\u{301}"
+    let sub = cafe[..<cafe.unicodeScalars.index(before: cafe.endIndex)]
+    for regex in [#/afe/#, #/af./#] {
+      XCTAssertEqual(sub.firstMatch(of: regex)?.0, "afe")
+    }
+    XCTAssertNotNil(sub.firstRange(of: "afe"))
+    
+    // No match for a literal ending sub-character
+    XCTAssertNil(cafe.firstRange(of: Regex<Substring>(verbatim: "afe")))
+
+    // Same, ending in a character with a non-ASCII canonical equivalent
+    for ch in [";", "K", "`"] {
+      let str = "ab\(ch)\u{301}"
+      let sub = str[..<str.unicodeScalars.index(before: str.endIndex)]
+      XCTAssertEqual(sub.firstMatch(of: try Regex("ab\(ch)"))?.0, "ab\(ch)")
+      XCTAssertNil(str.firstRange(of: Regex<Substring>(verbatim: "ab\(ch)")))
+    }
+  }
+  
+  func testAutoPossessificationSkippedNodes() throws {
+    firstMatchTest(#"(\w* {0})a"#, input: "a", match: "a")
+    firstMatchTest(#"((\w* {0})){1}()a"#, input: "a", match: "a")
+    firstMatchTest(#"(?:\w{1,}? *?)b"#, input: "bb", match: "bb")
+    firstMatchTest(#"(?i)]()*|A{,1}a{1}"#, input: "a", match: "a")
+    firstMatchTest(#"(b?W?)(?i)([B])"#, input: "b", match: "b")
+    
+    // Digits aren't a subset of word characters when only \w is ASCII-only.
+    firstMatchTest(#"(?W)\d{,1}\W"#, input: "\u{661}", match: "\u{661}")
+  }
+  
+  func testQuantifierPayload() throws {
+    // rdar://185730811
+    func test(_ n: Int, line: UInt = #line) throws {
+      let pattern = "^" + String(repeating: "[ac]", count: n) + "[bd]+"
+      let regex = try Regex(pattern)
+      let goodInput = String(repeating: "a", count: n) + "b"
+      let badInput = String(repeating: "a", count: n + 1)
+      
+      XCTAssertTrue(goodInput.contains(regex), "Missed match in 'a....b'", line: line)
+      XCTAssertFalse(badInput.contains(regex), "Incorrect match in 'a....'", line: line)
+    }
+
+    try test(4)
+    try test(65534)
+    try test(65535)
+    try test(65536)
   }
 }

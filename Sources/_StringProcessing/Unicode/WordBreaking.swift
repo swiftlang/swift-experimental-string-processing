@@ -24,15 +24,15 @@ extension Processor {
       switch semanticLevel {
       case .graphemeCluster:
         // TODO: needs benchmark coverage
-        let c = input[i]
-        return c.isWordCharacter && (c.isASCII || !usesAsciiWord)
+        return input.unicodeScalars[i].isWordScalar
+          && (!usesAsciiWord || input[i].isASCII)
       case .unicodeScalar:
         // TODO: needs benchmark coverage
         // Same word-character predicate as `\w` / Character.isWordCharacter
         // (letter, digit/number, or underscore). `isAlphabetic` alone misses
         // digits (issues #884, #901).
         let c = input.unicodeScalars[i]
-        return Character(c).isWordCharacter && (c.isASCII || !usesAsciiWord)
+        return c.isWordScalar && (c.isASCII || !usesAsciiWord)
       }
     }
     
