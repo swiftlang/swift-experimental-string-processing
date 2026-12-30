@@ -3068,6 +3068,15 @@ extension RegexTests {
     }
   }
 
+  func testMinimumRepetitionsWithEmptyAlternative() throws {
+    for quantifier in ["{2}", "{2,}", "{2,}?", "{3,}"] {
+      let regex = try Regex(#"\A(?:^|a)"# + quantifier + #"\z"#)
+        .matchingSemantics(.unicodeScalar)
+      XCTAssertNotNil(try regex.wholeMatch(in: "a"), quantifier)
+      XCTAssertNil(try regex.wholeMatch(in: "b"), quantifier)
+    }
+  }
+
   func testQuantificationForwardProgress() {
     expectCompletion(regex: #"(?:(?=a)){1,}"#, in: "aa")
     expectCompletion(regex: #"(?:\b)+"#, in: "aa")
