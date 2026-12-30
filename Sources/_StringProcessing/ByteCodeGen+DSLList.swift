@@ -432,7 +432,11 @@ fileprivate extension Compiler.ByteCodeGen {
     }
     switch (low, high) {
     case (_, 0):
-      try emitSkippedNode(&list)
+      // `{0}` / `{0,0}` never runs the operand. Drop the body, but still
+      // allocate any nested captures so they remain unset (nil) rather than
+      // recording an empty match at the current position.
+      try emitSkippedNode(
+        &list, preservingCaptures: false, allocatingCaptures: true)
       return
     case let (n, m?) where n > m:
       // TODO: Should error out earlier, maybe DSL and parser
@@ -861,35 +865,63 @@ fileprivate extension Compiler.ByteCodeGen {
 
 extension Compiler.ByteCodeGen {
   /// Consumes the first node of `list` and its entire subtree without
-  /// emitting code for it, while still allocating its captures and emitting
-  /// their empty begin/end instructions.
+  /// emitting code for it. By default, still allocates captures and emits
+  /// their empty begin/end instructions; when `preservingCaptures` is false,
+  /// only registers are allocated (for `{0}`-quantified groups).
   mutating func emitSkippedNode(
-    _ list: inout ArraySlice<DSLTree.Node>
+    _ list: inout ArraySlice<DSLTree.Node>,
+    preservingCaptures: Bool = true,
+    allocatingCaptures: Bool = false
   ) throws {
     guard let node = list.popFirst() else { return }
     switch node {
     case let .orderedChoice(n):
       for _ in 0..<n {
-        try emitSkippedNode(&list)
+        try emitSkippedNode(
+          &list,
+          preservingCaptures: preservingCaptures,
+          allocatingCaptures: allocatingCaptures)
       }
 
     case let .concatenation(n):
       for _ in 0..<n {
-        try emitSkippedNode(&list)
+        try emitSkippedNode(
+          &list,
+          preservingCaptures: preservingCaptures,
+          allocatingCaptures: allocatingCaptures)
       }
 
     case let .capture(name, refId, _):
       options.beginScope()
       defer { options.endScope() }
 
-      let cap = builder.makeCapture(id: refId, name: name)
-      builder.buildBeginCapture(cap)
-      try emitSkippedNode(&list)
-      builder.buildEndCapture(cap)
+      if preservingCaptures {
+        let cap = builder.makeCapture(id: refId, name: name)
+        builder.buildBeginCapture(cap)
+        try emitSkippedNode(
+          &list,
+          preservingCaptures: preservingCaptures,
+          allocatingCaptures: allocatingCaptures)
+        builder.buildEndCapture(cap)
+      } else {
+        // Capture registers are numbered sequentially from the AST. A group
+        // that never participates still needs a register, left at the default
+        // unset/nil state.
+        if allocatingCaptures {
+          _ = builder.makeCapture(id: refId, name: name)
+        }
+        try emitSkippedNode(
+          &list,
+          preservingCaptures: preservingCaptures,
+          allocatingCaptures: allocatingCaptures)
+      }
 
     case .nonCapturingGroup, .ignoreCapturesInTypedOutput,
         .limitCaptureNesting, .quantification:
-      try emitSkippedNode(&list)
+      try emitSkippedNode(
+        &list,
+        preservingCaptures: preservingCaptures,
+        allocatingCaptures: allocatingCaptures)
 
     case .customCharacterClass, .atom, .quotedLiteral, .matcher:
       break
