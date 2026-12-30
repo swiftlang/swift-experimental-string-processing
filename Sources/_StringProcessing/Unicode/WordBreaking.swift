@@ -28,6 +28,9 @@ extension Processor {
           && (!usesAsciiWord || input[i].isASCII)
       case .unicodeScalar:
         // TODO: needs benchmark coverage
+        // Same word-character predicate as `\w` / Character.isWordCharacter
+        // (letter, digit/number, or underscore). `isAlphabetic` alone misses
+        // digits (issues #884, #901).
         let c = input.unicodeScalars[i]
         return c.isWordScalar && (c.isASCII || !usesAsciiWord)
       }
